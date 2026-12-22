@@ -19,3 +19,15 @@ for (const [name, search] of [
     assert.equal(recallStats[name], 1);
   });
 }
+
+test("cold local worker skips the query budget and restarts when offline", async () => {
+  let starts = 0;
+  const {recall, recallStats} = load({
+    status:{ready:false}, start(){starts++}, search(){assert.fail("cold worker must not receive a search")}
+  }, 90);
+  assert.equal(await recall("hello", "qa"), "");
+  assert.equal(starts, 1);
+  assert.equal(recallStats.warming, 1);
+  assert.equal(recallStats.errors, 0);
+  assert.equal(recallStats.timeouts, 0);
+});

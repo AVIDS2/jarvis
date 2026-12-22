@@ -42,7 +42,9 @@ test("long-term memory failures never surface as model failures", () => {
   assert.match(saveMemory, /catch \(error\) \{/);
   assert.match(saveMemory, /Could not save long-term memory/);
   // Recall must stay inside the realtime budget as well.
-  assert.match(source, /const timeout = new Promise\(\(resolve\) => setTimeout\(\(\) => resolve\(null\), MEMORY_RECALL_TIMEOUT_MS\)\)/);
+  const recall = source.slice(source.indexOf("async function recall("), source.indexOf("// Long-term storage is best-effort"));
+  assert.match(recall, /timer = setTimeout\(\(\) => resolve\(null\), MEMORY_RECALL_TIMEOUT_MS\)/);
+  assert.match(recall, /finally \{\s+clearTimeout\(timer\)/);
   assert.match(source, /Promise\.race\(\[/);
 });
 
