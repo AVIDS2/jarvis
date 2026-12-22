@@ -45,6 +45,11 @@ def handle(req):
     try:
         user = req["user"]
         if req["op"] == "search":
+            # No embedding inference is needed for a brand-new user. Query the
+            # same scoped store so deletion and writes take effect immediately.
+            if not memory.get_all(user_id=user, limit=1)["results"]:
+                reply(id=req["id"], results=[])
+                return
             result = memory.search(req["text"], user_id=user, limit=5, threshold=0.54, rerank=False)
             rows = [{"memory": v["memory"]} for v in result["results"]]
         elif req["op"] == "add":

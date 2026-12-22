@@ -50,7 +50,7 @@ export function localMemory(root, dataRoot) {
     });
   }
   return {
-    status,
+    status, start,
     search: (text, {filters}) => send("search", filters.user_id, text),
     add: (messages, options) => send("add", options.userId, messages[0].content, options.metadata.session_id),
     close: () => worker?.stdin.end(),

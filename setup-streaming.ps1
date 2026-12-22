@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param([switch]$CloudSpeech, [switch]$SkipMemory, [switch]$SkipRefine)
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 $runtime = Join-Path $PSScriptRoot "runtime"
 $envDir = Join-Path $runtime "pipecat-env"
 $python = Join-Path $envDir "Scripts\python.exe"

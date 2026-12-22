@@ -690,6 +690,13 @@ function spokenToolUpdate(partialResult) {
 const recallStats = { hits: 0, misses: 0, errors: 0, timeouts: 0, lastMs: 0 };
 async function recall(userText, userId) {
   if (!memory) return "";
+  if (memory.status && !memory.status.ready) {
+    // Avoid spending the voice budget on process startup. A subsequent
+    // save or search will also retry a previously failed worker.
+    memory.start?.();
+    recallStats.warming = (recallStats.warming || 0) + 1;
+    return "";
+  }
   // Long-term recall is useful, but it must never hold up a realtime voice turn.
   // Pi's persisted session remains the authoritative short-term conversation context.
   const started = performance.now();

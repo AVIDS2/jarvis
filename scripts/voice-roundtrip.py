@@ -47,7 +47,7 @@ def free_port():
 
 
 def ready(process, url):
-    deadline = time.monotonic() + 75
+    deadline = time.monotonic() + 150
     while process.poll() is None and time.monotonic() < deadline:
         try:
             if requests.get(url + "/health", timeout=.5).ok:
