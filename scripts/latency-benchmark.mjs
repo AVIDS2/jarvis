@@ -77,8 +77,8 @@ function buildReport(file, records, parseErrors) {
     "first_token_ms",
   ]);
   const firstAudio = collect(records, [
-    "speech_end_to_first_audio_ms",
     "total_to_first_audio_ms",
+    "speech_end_to_first_audio_ms",
     "first_audio_ms",
     "tts_request_to_first_audio_ms",
   ]);
@@ -92,6 +92,7 @@ function buildReport(file, records, parseErrors) {
       asr: summarize(asr),
       first_text: summarize(firstText),
       first_audio: summarize(firstAudio),
+      estimated_playback: summarize(collect(records, ["estimated_playback_ms"])),
       interruption: summarize(interruption),
     },
     notes: interruption.length
@@ -107,7 +108,8 @@ function printHuman(report) {
     const label = {
       asr: "ASR",
       first_text: "首字",
-      first_audio: "首音频",
+      first_audio: "首音频（含停顿）",
+      estimated_playback: "客户端预计播放",
       interruption: "打断",
     }[name];
     if (!metric.count) {

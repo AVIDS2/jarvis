@@ -2,6 +2,8 @@
 param(
   [ValidateSet("status", "once", "watch")]
   [string]$Mode = "status",
+  [ValidateRange(0, 65535)][int]$ProbeBridgePort = 0,
+  [ValidateRange(0, 65535)][int]$ProbeVoicePort = 0,
   [switch]$DryRun,
   [switch]$Json,
   [ValidateRange(1, 3600)]
@@ -55,6 +57,10 @@ if (Test-Path -LiteralPath $script:EnvPath) {
   }
 }
 
+if ($Mode -eq "status") {
+  if ($ProbeBridgePort) { $script:BridgePort = $ProbeBridgePort }
+  if ($ProbeVoicePort) { $script:VoicePort = $ProbeVoicePort }
+}
 $script:LaunchScript = Join-Path $script:Root "launch-react-hidden.vbs"
 $script:DiagnosticsDir = Join-Path $script:Root "runtime\diagnostics"
 $script:LogPath = if ($LogPath) { $LogPath } else { Join-Path $script:DiagnosticsDir "supervisor.jsonl" }

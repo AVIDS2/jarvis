@@ -10,6 +10,9 @@ services.
 | Jarvis original code | Bridge, launcher, project extensions | MIT | This repository |
 | Pi | AgentSession, Pi AI, coding-agent runtime | MIT | https://github.com/earendil-works/pi |
 | Whispera | Realtime microphone, VAD, ASR, TTS and Electron runtime | Apache-2.0 | https://github.com/AVIDS2/Whispera |
+| Pipecat / Smart Turn v3.2 | Local end-of-turn detection | BSD-2-Clause | https://github.com/pipecat-ai/pipecat |
+| sherpa-onnx | Streaming ASR runtime | Apache-2.0, separate model terms apply | https://github.com/k2-fsa/sherpa-onnx |
+| DeepSeek / OpenRouter | Optional external chat and synthesis services | Provider terms and billing | https://api-docs.deepseek.com/ / https://openrouter.ai/ |
 | mem0 / mem0ai | Optional long-term memory integration | Apache-2.0 and package terms | https://github.com/mem0ai/mem0 |
 | Kiranism dashboard starter | React/shadcn preview source used by the paired renderer | MIT | https://github.com/Kiranism/next-shadcn-dashboard-starter |
 | shadcn/ui and Base UI packages | UI primitives used by the paired renderer | Follow each package and copied source notice | https://ui.shadcn.com/ |

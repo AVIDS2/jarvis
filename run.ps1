@@ -18,6 +18,14 @@ Get-Content (Join-Path $root ".env") -Encoding utf8 | ForEach-Object {
 $resolvedBridgePort = if ($env:JARVIS_PORT) { $env:JARVIS_PORT } else { "3030" }
 $env:JARVIS_PORT = $resolvedBridgePort
 $env:MINIMIND_JARVIS_BRIDGE_URL = "http://127.0.0.1:$resolvedBridgePort"
+if (!$env:JARVIS_MODEL -or $env:JARVIS_MODEL -eq "mimo-v2.5") { $env:JARVIS_MODEL = "mimo-v2.6-flash" }
+if ($env:JARVIS_MODEL -eq "mimo-v2.5-pro") { $env:JARVIS_MODEL = "mimo-v2.6-pro" }
+if (!$env:JARVIS_VOICE_PROFILE -and (Test-Path (Join-Path $root "runtime/streaming.enabled"))) {
+  $env:JARVIS_VOICE_PROFILE = "streaming"
+}
+if ($env:JARVIS_VOICE_PROFILE -eq "streaming") {
+  $env:JARVIS_MODEL = if ($env:JARVIS_STREAMING_MODEL) { $env:JARVIS_STREAMING_MODEL } else { "deepseek-v4-flash" }
+}
 if ($env:JARVIS_MODEL) { $env:MINIMIND_JARVIS_BRIDGE_MODEL = $env:JARVIS_MODEL }
 if (-not $env:MINIMIND_BACKEND_HTTP_BASE) { $env:MINIMIND_BACKEND_HTTP_BASE = "http://127.0.0.1:8111" }
 if (-not $env:MINIMIND_BACKEND_WS_URL) { $env:MINIMIND_BACKEND_WS_URL = "ws://127.0.0.1:8111/ws/realtime" }
@@ -25,6 +33,8 @@ $env:MINIMIND_ASR_MODE = "cloud"
 $env:MINIMIND_TTS_MODE = "cloud"
 $env:MINIMIND_MEMORY_ENABLED = "0"
 $env:PYTHON = Join-Path $root ".venv\Scripts\python.exe"
+$voicePython = Join-Path $root "runtime\pipecat-env\Scripts\python.exe"
+if (Test-Path $voicePython) { $env:PYTHON = $voicePython; $env:MINIMIND_PYTHON = $voicePython }
 $webRoot = Join-Path $root "..\pi-web"
 $webUrl = "http://127.0.0.1:30141/"
 

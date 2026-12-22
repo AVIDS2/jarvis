@@ -146,7 +146,7 @@ function attemptFinishedPatch(record: TaskRecord, status: TaskStatus, finishedAt
 }
 
 function modelFor(agent: AgentConfig, ctx: ExtensionContext): string {
-  return agent.model || (ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "xiaomi/mimo-v2.5");
+  return agent.model || (ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "xiaomi/mimo-v2.6-flash");
 }
 
 export default function jarvisSubagents(pi: ExtensionAPI) {
@@ -233,7 +233,9 @@ export default function jarvisSubagents(pi: ExtensionAPI) {
       await new Promise<void>((resolve, reject) => {
         const child = spawn(process.execPath, [piCliPath, ...args], {
           cwd: worker.cwd,
-          env: process.env,
+          env: process.env.JARVIS_WORKER_AGENT_DIR
+            ? { ...process.env, PI_CODING_AGENT_DIR: process.env.JARVIS_WORKER_AGENT_DIR }
+            : process.env,
           shell: false,
           stdio: ["ignore", "pipe", "pipe"],
           windowsHide: true,

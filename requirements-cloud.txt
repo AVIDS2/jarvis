@@ -2,6 +2,9 @@ fastapi==0.135.1
 uvicorn==0.41.0
 websockets==16.0
 numpy==1.26.4
-onnxruntime==1.23.2
+onnxruntime==1.24.3
+pipecat-ai==1.19.0
 sherpa-onnx==1.13.6
 requests==2.32.3
+PyAudioWPatch==0.2.12.8; platform_system == "Windows"
+aec-audio-processing==1.0.1; platform_system == "Windows" and python_version == "3.11"

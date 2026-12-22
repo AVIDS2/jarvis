@@ -34,7 +34,7 @@ const bridgeHealth = await request(`${bridge}/health`);
 const voiceHealth = await request(`${voice}/health`);
 assert.equal(bridgeHealth.ok, true);
 assert.equal(voiceHealth.status, "ok");
-assert.equal(bridgeHealth.model, "mimo-v2.5");
+assert.match(bridgeHealth.model, /^(mimo-v2\.6|deepseek-v4)-(flash|pro)$/);
 assert.equal(voiceHealth.asr_warmed, true);
 assert.equal(voiceHealth.tts_warmed, true);
 
@@ -71,6 +71,8 @@ try {
   const raw = execFileSync("powershell.exe", [
     "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
     "scripts/jarvis-supervisor.ps1", "-Mode", "status", "-Json",
+    "-ProbeBridgePort", new URL(bridge).port || "80",
+    "-ProbeVoicePort", new URL(voice).port || "80",
   ], { encoding: "utf8" });
   supervisor = JSON.parse(raw).ok ? "healthy" : "degraded";
   assert.equal(supervisor, "healthy");

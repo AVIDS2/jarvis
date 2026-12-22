@@ -20,13 +20,13 @@
 
 Jarvis 不是一个把语音录下来再发给聊天接口的薄壳。它把实时音频、持久 Agent 会话和桌面行动连接成一条可以观察、可以中断、可以继续的工作流。
 
-- **实时语音**：云端 ASR、流式文本、流式 TTS；讲话时可以打断正在播报的回应。
+- **实时语音**：中英流式 ASR 或云端 ASR、流式文本、流式 TTS；讲话时可以打断正在播报的回应。
 - **连续上下文**：Pi AgentSession 负责会话持久化和官方上下文压缩，不在 UI 层复制一套聊天状态。
 - **任务执行**：通过 Pi 原生工具和项目扩展处理文件、桌面、屏幕、媒体与受限本地动作。
 - **状态化角色**：Whispera 将聆听、思考、播报、工具执行和打断状态投影到角色表现层。
 - **中文优先**：默认围绕中文语音、中文唤醒词和中英混合技术对话优化，保留原始技术名词。
 - **本地优先**：Electron、桥接服务、会话数据和音频控制在本机运行；只有你配置的外部服务会访问云端。
-- **可替换 UI**：稳定的原生 Electron renderer 与实验性的 React/shadcn renderer 分离，UI 迭代不需要重写语音和 Agent 核心。
+- **可替换 UI**：默认 React 灵动岛与旧版 Electron renderer 分离，UI 迭代不需要重写语音和 Agent 核心。
 
 ## 当前状态
 
@@ -36,8 +36,8 @@ Jarvis 不是一个把语音录下来再发给聊天接口的薄壳。它把实�
 | --- | --- | --- |
 | Pi Agent bridge | 可用 | 单一 Pi AgentSession，持久会话，MiMo OpenAI-compatible provider |
 | Whispera realtime | 可用 | ASR、VAD、打断、文本流、TTS、WebSocket |
-| 原生 Electron UI | 稳定入口 | legacy，默认启动路径 |
-| React + shadcn UI | 实验预览 | react，需要匹配的 Whispera React renderer |
+| 原生 Electron UI | 兼容入口 | legacy |
+| React + shadcn UI | 默认入口 | react，使用配套的 Whispera 灵动岛 |
 | 长期记忆 | 可选 | Pi bridge 的 Mem0 云端能力可单独配置；本地 embedding 默认关闭 |
 | 屏幕与桌面工具 | 可选 | 由扩展提供，危险动作需要明确授权和动作后验证 |
 | Windows 安装包 | 尚未随源码发布 | 当前优先保证源码可审阅、可复现 |
@@ -90,10 +90,30 @@ npm install --prefix .\agent-bridge
 npm install --prefix ..\whispera\electron-app
 ~~~
 
-### 4. 配置 MiMo
+### 4. 选择语音配置
+
+#### 低时延配置（Windows，Python 3.11）
+
+使用本仓库和 Whispera 的配套分支 `feat/realtime-pipecat`。已有 `.env` 时保留原文件。新装时从 `.env.example` 创建 `.env`。在本机配置 `DEEPSEEK_API_KEY` 和 `OPENROUTER_API_KEY`，也可用 Windows 用户环境变量。`MEM0_API_KEY` 可选。
 
 ~~~powershell
-Copy-Item .\.env.example .\.env
+npm install --prefix ..\whispera\electron-app\renderer-react
+.\setup-streaming.ps1
+.\run.ps1
+~~~
+
+安装脚本创建独立的 `runtime/pipecat-env`，下载并校验约 134 MB 的 sherpa-onnx 双语识别模型，构建灵动岛并创建 `runtime/streaming.enabled`。安装后直接运行 `.\run.ps1` 即可。重启正在运行的旧服务后配置才生效。
+
+- 本机 AudioWorklet 采集 16 kHz 单声道 PCM，Silero 判断发言起点，Pipecat Smart Turn v3.2 判断停顿是否可以结束。模型超时或判断未说完时沿用静音阈值。`MINIMIND_SMART_TURN=0` 可单独停用语义判定。
+- 麦克风音频在本机识别。中间转写用于显示，最终转写和对话上下文交给 Pi 与 DeepSeek，待朗读文本通过 OpenRouter 交给 Qwen Audio 3.1 TTS Flash。启用 Mem0 时，还会向 Mem0 发送记忆查询和保存内容。外部服务各自计费。
+- `JARVIS_STREAMING_MODEL` 默认为 `deepseek-v4-flash`，也可选 `deepseek-v4-pro`。`JARVIS_VOICE_PROFILE=mimo` 可切回小米全云端链路。显式配置优先于安装标记。两条路径共享会话，切换前请确认服务商可接收已有上下文。
+- `node scripts/latency-benchmark.mjs` 输出后端首包与客户端预计播放时延。前者包含 VAD 尾静音，后者按 Web Audio 播放计划估算。打断确认仅表示收到中断事件。
+- `node scripts/realtime-smoke.mjs` 使用真实付费接口合成测试句并回放。隔离验收可在启动前设置 `JARVIS_MEMORY_DISABLED=1` 与单独的 `JARVIS_DATA_ROOT`，避免写入日常记忆和会话。
+
+#### 小米全云端配置
+
+~~~powershell
+if (!(Test-Path .\.env)) { Copy-Item .\.env.example .\.env }
 notepad .\.env
 ~~~
 
@@ -101,7 +121,7 @@ notepad .\.env
 
 ~~~dotenv
 XIAOMI_API_KEY=替换为你自己的密钥
-JARVIS_MODEL=mimo-v2.5
+JARVIS_MODEL=mimo-v2.6-flash
 JARVIS_ASSISTANT_NAME=Jarvis
 JARVIS_PORT=3030
 ~~~
@@ -114,16 +134,16 @@ XIAOMI_API_KEY 只写入本机 .env。 .env 已被 Git 忽略，绝不要把真�
 
 ~~~powershell
 Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-.\run.ps1 -Ui legacy
+.\run.ps1
 ~~~
 
 可选 UI：
 
 ~~~powershell
-# 稳定的原生 Electron 语音界面
+# 旧版 Electron 语音界面
 .\run.ps1 -Ui legacy
 
-# React + shadcn 工作台预览；需要匹配的 Whispera React 分支/构建
+# 默认 React 灵动岛
 .\run.ps1 -Ui react
 
 # pi-web 实验入口；不是默认语音宿主
@@ -146,7 +166,7 @@ Jarvis Pi bridge :3030
   one AgentSession · persistent context · Pi tools · extensions
         │
         ▼
-MiMo API / optional Mem0 / local desktop capabilities
+DeepSeek or MiMo API / optional Mem0 / local desktop capabilities
         │
         ▼
 streamed text + audio + visual state
@@ -215,7 +235,7 @@ node --test .\agent-bridge\visual-state.test.mjs
 | --- | --- | --- |
 | XIAOMI_API_KEY | 空 | MiMo API 密钥，必填 |
 | MEM0_API_KEY | 空 | Pi bridge 的可选云端长期记忆 |
-| JARVIS_MODEL | mimo-v2.5 | Pi 使用的模型 ID |
+| JARVIS_MODEL | mimo-v2.6-flash | Pi 使用的模型 ID |
 | JARVIS_ASSISTANT_NAME | 未命名角色 | 运行时显示名称 |
 | JARVIS_PORT | 3030 | Pi bridge 端口 |
 | MINIMIND_LLM_TIMEOUT_SECONDS | 75 | 实时 LLM 请求上限 |
@@ -228,7 +248,7 @@ node --test .\agent-bridge\visual-state.test.mjs
 
 - 当前优先支持 Windows 10/11，macOS/Linux 尚未作为发布目标验收。
 - 模型权重、语音资源、便携 Python runtime 和本地账号登录态不随源码发布。
-- React + shadcn renderer 仍是显式预览入口，默认稳定入口是原生 Electron renderer。
+- React 灵动岛是默认入口，旧版界面通过 -Ui legacy 启动。
 - 本地 realtime Mem0 embedding 默认关闭；Pi bridge 的 Mem0 云端记忆是另一条可选能力。
 - 使用 MiMo、Mem0、Windows-MCP、网易云或 YouTube 等外部服务时，相关账号、网络、服务条款和费用由使用者负责。
 - 当前发布形式是源码 Alpha，尚未提供经过多硬件组合验证的 Windows 安装器。

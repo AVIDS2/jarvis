@@ -62,7 +62,11 @@ function loadEnvFile(path) {
 loadEnvFile(envFile);
 
 const PORT = Number(process.env.JARVIS_PORT || 3030);
-const MODEL_ID = process.env.JARVIS_MODEL || "mimo-v2.5";
+const useStreamingProfile = (process.env.JARVIS_VOICE_PROFILE || (existsSync(resolve(ROOT, "runtime/streaming.enabled")) ? "streaming" : "mimo")) === "streaming";
+const requestedModel = useStreamingProfile ? (process.env.JARVIS_STREAMING_MODEL || "deepseek-v4-flash")
+  : process.env.JARVIS_MODEL?.trim() || "mimo-v2.6-flash";
+const provider = requestedModel.startsWith("deepseek-") ? "deepseek" : "xiaomi";
+const MODEL_ID = ({ "mimo-v2.5": "mimo-v2.6-flash", "mimo-v2.5-pro": "mimo-v2.6-pro" })[requestedModel] ?? requestedModel;
 const VOICE_RUNTIME_HTTP_BASE = (process.env.MINIMIND_BACKEND_HTTP_BASE || "http://127.0.0.1:8111").replace(/\/$/, "");
 const ASSISTANT_NAME = (process.env.JARVIS_ASSISTANT_NAME || "未命名角色").trim() || "未命名角色";
 const MEMORY_RECALL_TIMEOUT_MS = Number(process.env.JARVIS_MEMORY_RECALL_TIMEOUT_MS || 120);
@@ -79,8 +83,8 @@ const SESSION_REBASE_SUMMARY = [
   "Keep future conversation continuity from this point forward; the prior session is retained only as an archive.",
 ].join(" ");
 const XIAOMI_API_KEY = (process.env.XIAOMI_API_KEY || "").trim();
-const MEM0_API_KEY = (process.env.MEM0_API_KEY || "").trim();
-const DATA_ROOT = resolve(ROOT, "runtime");
+const MEM0_API_KEY = process.env.JARVIS_MEMORY_DISABLED === "1" ? "" : (process.env.MEM0_API_KEY || "").trim();
+const DATA_ROOT = resolve(ROOT, process.env.JARVIS_DATA_ROOT || "runtime");
 const SESSION_ROOT = resolve(DATA_ROOT, "pi-sessions");
 const SESSION_INDEX_PATH = resolve(DATA_ROOT, "pi-session-index.json");
 const USER_SESSIONS_PATH = resolve(DATA_ROOT, "user-sessions.json");
@@ -96,13 +100,37 @@ const NETEASE_CONFIG = resolve(NETEASE_CONFIG_ROOT, "config.json");
 mkdirSync(SESSION_ROOT, { recursive: true });
 if (existsSync(PI_CLI_PATH) && !process.env.JARVIS_PI_CLI_PATH) process.env.JARVIS_PI_CLI_PATH = PI_CLI_PATH;
 
-if (!XIAOMI_API_KEY) throw new Error("XIAOMI_API_KEY is required");
-const baseModel = getModel("xiaomi", MODEL_ID);
-if (!baseModel) throw new Error(`Pi model is unavailable: xiaomi/${MODEL_ID}`);
+if (provider === "deepseek" && !process.env.DEEPSEEK_API_KEY?.trim()) throw new Error("DEEPSEEK_API_KEY is required");
+if (provider === "xiaomi" && !XIAOMI_API_KEY) throw new Error("XIAOMI_API_KEY is required");
+// Pre-2.6 Pi checkouts still have the Xiaomi transport but lack the new IDs.
+const nativeModel = getModel(provider, MODEL_ID);
+const legacyTransport = !nativeModel && ["mimo-v2.6-flash", "mimo-v2.6-pro"].includes(MODEL_ID)
+  ? getModel("xiaomi", "mimo-v2.5") : null;
+const baseModel = nativeModel ?? (legacyTransport && {
+  ...legacyTransport, id: MODEL_ID, name: MODEL_ID,
+  // Pi reports USD, while domestic MiMo bills in CNY. Avoid legacy price estimates.
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+});
+if (!baseModel) throw new Error(`Pi model is unavailable: ${provider}/${MODEL_ID}`);
 const model = {
   ...baseModel,
   samplingParams: { ...baseModel.samplingParams, temperature: 1 },
 };
+
+if (legacyTransport) {
+  // Pi CLI workers have their own registry. Never overwrite the user's models.json.
+  const dir = resolve(DATA_ROOT, "pi-worker-26");
+  mkdirSync(dir, { recursive: true });
+  const file = resolve(dir, "models.json");
+  const { api, baseUrl, compat, reasoning, input, contextWindow, maxTokens, cost } = model;
+  const models = ["mimo-v2.6-flash", "mimo-v2.6-pro"].map((id) => ({
+    id, name: id, compat, reasoning, input, contextWindow, maxTokens, cost,
+  }));
+  if (!existsSync(file)) writeFileSync(file, JSON.stringify({
+    providers: { xiaomi: { api, baseUrl, apiKey: "XIAOMI_API_KEY", models } },
+  }), { flag: "wx" });
+  process.env.JARVIS_WORKER_AGENT_DIR = dir;
+}
 
 let MemoryClient;
 if (MEM0_API_KEY) {
@@ -375,13 +403,19 @@ async function controlNeteaseMusic(action, payload = {}) {
   };
 }
 
+// A renderer may speak while its connection is still warming the Pi session.
+const openingSessions = new Map();
 async function getSession(id) {
-  let entry = sessions.get(id);
-  if (entry) return entry;
-  const sessionManager = openOrCreateSessionManager(id);
-  entry = await createSessionEntry(sessionManager);
-  sessions.set(id, entry);
-  return entry;
+  if (sessions.has(id)) return sessions.get(id);
+  if (openingSessions.has(id)) return openingSessions.get(id);
+  const opening = createSessionEntry(openOrCreateSessionManager(id))
+    .then((entry) => {
+      sessions.set(id, entry);
+      return entry;
+    })
+    .finally(() => openingSessions.delete(id));
+  openingSessions.set(id, opening);
+  return opening;
 }
 
 async function createSessionEntry(sessionManager) {
@@ -639,20 +673,31 @@ function spokenToolUpdate(partialResult) {
   return text.length <= 160 ? text : "";
 }
 
+const recallStats = { hits: 0, misses: 0, errors: 0, timeouts: 0, lastMs: 0 };
 async function recall(userText, userId) {
   if (!memory) return "";
   // Long-term recall is useful, but it must never hold up a realtime voice turn.
   // Pi's persisted session remains the authoritative short-term conversation context.
-  const timeout = new Promise((resolve) => setTimeout(() => resolve(null), MEMORY_RECALL_TIMEOUT_MS));
-  // `top_k` is already the wire name mem0ai v3 expects; its camelCase->snake_case
-  // serializer leaves an all-lowercase key untouched, so both `top_k` and `topK`
-  // reach /v3/memories/search/ as `top_k`.
-  const result = await Promise.race([
-    memory.search(userText, { filters: { user_id: userId }, top_k: 5 }),
-    timeout,
-  ]);
-  if (!result) return "";
-  const items = Array.isArray(result) ? result : result?.results || [];
+  const started = performance.now();
+  let result;
+  try {
+    const timeout = new Promise((resolve) => setTimeout(() => resolve(null), MEMORY_RECALL_TIMEOUT_MS));
+    result = await Promise.race([
+      memory.search(userText, { filters: { user_id: userId }, top_k: 5 }),
+      timeout,
+    ]);
+  } catch {
+    recallStats.errors++;
+    return "";
+  } finally {
+    recallStats.lastMs = Math.round(performance.now() - started);
+  }
+  if (result === null) {
+    recallStats.timeouts++;
+    return "";
+  }
+  const items = Array.isArray(result) ? result : Array.isArray(result?.results) ? result.results : [];
+  recallStats[items.length ? "hits" : "misses"]++;
   const lines = items
     .map((item) => String(item?.memory || item?.text || "").trim())
     .filter(Boolean);
@@ -991,8 +1036,9 @@ async function handleCompletion(req, res, payload) {
   const userText = textFromMessage(userMessage);
   if (!userText) throw new Error("messages must contain a user message");
 
-  const entry = await getSession(id);
-  const memoryContext = await recall(userText, String(payload.user_id || "local_user"));
+  const [entry, memoryContext] = await Promise.all([
+    getSession(id), recall(userText, String(payload.user_id || "local_user")),
+  ]);
   const pendingCompaction = compactingSessions.get(id);
   if (pendingCompaction) await pendingCompaction.catch(() => undefined);
   entry.memoryContext = memoryContext;
@@ -1146,17 +1192,18 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && req.url === "/health") {
       return json(res, 200, {
         ok: true,
-        provider: "xiaomi",
+        provider,
         model: MODEL_ID,
         memory: Boolean(memory),
         memoryRecallTimeoutMs: MEMORY_RECALL_TIMEOUT_MS,
+        memoryRecall: { ...recallStats },
         // Long-term writes are background; surface their health without
         // reading or blocking any turn.
         memorySave: memory ? { ...memorySaveState } : null,
       });
     }
     if (req.method === "GET" && req.url === "/v1/models") {
-      return json(res, 200, { object: "list", data: [{ id: MODEL_ID, object: "model", owned_by: "xiaomi" }] });
+      return json(res, 200, { object: "list", data: [{ id: MODEL_ID, object: "model", owned_by: provider }] });
     }
     if (req.method === "GET" && req.url === "/v1/extensions") {
       return json(res, 200, await extensionCatalog());
@@ -1209,7 +1256,7 @@ const server = createServer(async (req, res) => {
           isBashRunning: false,
           isCompacting: compactingSessions.has(id),
           thinkingLevel: "off",
-          model: { provider: "xiaomi", id: MODEL_ID },
+          model: { provider, id: MODEL_ID },
           tasks: taskState(entry).tasks,
           taskEventCursor: taskState(entry).lastEventSeq,
         },
