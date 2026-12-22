@@ -1,0 +1,14 @@
+# Windows desktop candidate
+
+The Resources zip is the complete source for both the Jarvis integration and the paired voice desktop build. The executable embeds the same zip. Neither contains a personal profile, model cache, Node installation or Python environment. Run Install.ps1 from a trusted checkout or use the launcher. The default storage directory is %LOCALAPPDATA%\JarvisVoice\0.3.0-rc.1. Protect the .env and runtime directories. This app can execute tools and send conversational context to remote models.
+
+To rebuild the executable from the downloaded Resources archive, compile from its parent folder on Windows x64 with the .NET Framework compiler. Adjust the two filenames if needed.
+
+~~~powershell
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /platform:x64 /target:exe /optimize /reference:System.IO.Compression.FileSystem.dll /out:Jarvis.exe /resource:Jarvis-0.3.0-rc.1-Resources.zip,desktop.zip .\jarvis\distribution\Jarvis.cs
+.\Jarvis.exe --check
+~~~
+
+For maintainers with clean, paired Git worktrees, run `python jarvis/distribution/build.py output/release` from the parent workspace. It uses git archive for Jarvis and an explicit file allowlist for the desktop, substitutes the original visualizer, rejects private material, compiles the bootstrapper and compares every extracted file. Never package a locally built personal desktop folder. Only the open source visualizer belongs in the public distribution.
+
+The launcher is unsigned. Check SHA256SUMS.txt before installing. No system volume changes or background microphone activation are required for setup. The optional hosted memory test uses a disposable, randomly scoped user, calls the paid service and attempts to delete only its own test facts. The local memory live test also calls DeepSeek and stores only synthetic fixtures in an isolated test directory.

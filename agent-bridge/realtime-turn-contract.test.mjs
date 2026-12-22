@@ -48,7 +48,7 @@ test("long-term memory failures never surface as model failures", () => {
 
 test("long-term writes are bounded, serialized and off the turn path", () => {
   // Mem0's add() is an async enqueue, so only the round trip is ours to bound.
-  assert.match(source, /const MEMORY_SAVE_TIMEOUT_MS = Number\(process\.env\.JARVIS_MEMORY_SAVE_TIMEOUT_MS \|\| 10_000\)/);
+  assert.match(source, /const MEMORY_SAVE_TIMEOUT_MS = Number\(process\.env\.JARVIS_MEMORY_SAVE_TIMEOUT_MS \|\| \(localEnabled \? 46_000 : 10_000\)\)/);
   assert.match(source, /const MEMORY_SAVE_MAX_PENDING = Number\(process\.env\.JARVIS_MEMORY_SAVE_MAX_PENDING \|\| 8\)/);
 
   const saveMemory = source.slice(

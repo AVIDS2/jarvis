@@ -1,13 +1,14 @@
 [CmdletBinding()]
-param()
+param([switch]$CloudSpeech, [switch]$SkipMemory, [switch]$SkipRefine)
 $ErrorActionPreference = "Stop"
 $runtime = Join-Path $PSScriptRoot "runtime"
 $envDir = Join-Path $runtime "pipecat-env"
 $python = Join-Path $envDir "Scripts\python.exe"
 if (!(Test-Path $python)) {
   $bootstrap = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
-  if (!(Test-Path $bootstrap)) { $bootstrap = "python" }
-  & $bootstrap -m venv $envDir
+  if (Test-Path $bootstrap) { & $bootstrap -m venv $envDir }
+  elseif (Get-Command py -ErrorAction SilentlyContinue) { py -3.11 -m venv $envDir }
+  else { python -m venv $envDir }
   if ($LASTEXITCODE) { throw "Python 3.11 virtual environment creation failed" }
 }
 $requirements = Join-Path $PSScriptRoot "requirements-cloud.txt"
@@ -33,10 +34,59 @@ if (!(Test-Path $asr)) {
   if ($LASTEXITCODE) { throw "Cannot unpack ASR" }
   Rename-Item -LiteralPath $stage -NewName "asr-stream"
 }
+if (!$SkipRefine) {
+  $final = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17"
+  if (!(Test-Path (Join-Path $runtime "$final/model.int8.onnx"))) {
+    $archive = Join-Path $runtime "$final.tar.bz2"
+    if (!(Test-Path $archive)) {
+      Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$final.tar.bz2" -OutFile $archive
+    }
+    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne "7D1EFA2138A65B0B488DF37F8B89E3D91A60676E416F515B952358D83DFD347E") {
+      throw "SenseVoice archive checksum mismatch"
+    }
+    tar -xjf $archive -C $runtime
+    if ($LASTEXITCODE) { throw "Cannot unpack SenseVoice" }
+  }
+}
+if (!$CloudSpeech) {
+  $name = "vits-melo-tts-zh_en"
+  if (!(Test-Path (Join-Path $runtime "$name/model.onnx"))) {
+    $archive = Join-Path $runtime "$name.tar.bz2"
+    if (!(Test-Path $archive)) {
+      Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$name.tar.bz2" -OutFile $archive
+    }
+    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne "826530766943389DAD1512371DB97997F51676922039268178105D79B5DB8217") {
+      throw "MeloTTS archive checksum mismatch"
+    }
+    tar -xjf $archive -C $runtime
+    if ($LASTEXITCODE) { throw "Cannot unpack MeloTTS" }
+  }
+}
+if (!$SkipMemory) {
+  $memDir = Join-Path $runtime "memory-env"
+  $memPy = Join-Path $memDir "Scripts/python.exe"
+  if (!(Test-Path $memPy)) { & $python -m venv $memDir }
+  $memRequirements = Join-Path $PSScriptRoot "requirements-memory.txt"
+  if (Get-Command uv -ErrorAction SilentlyContinue) {
+    uv pip install --python $memPy -r $memRequirements
+  } else { & $memPy -m pip install -r $memRequirements }
+  if ($LASTEXITCODE) { throw "Local Mem0 installation failed" }
+  $env:FASTEMBED_CACHE_PATH = Join-Path $runtime "embeddings"
+  $env:HF_HUB_DISABLE_XET = "1"
+  $env:HF_HUB_DISABLE_TELEMETRY = "1"
+  & $memPy -c "from fastembed import TextEmbedding; assert len(next(TextEmbedding('BAAI/bge-small-zh-v1.5').embed('test'))) == 512"
+  if ($LASTEXITCODE) { throw "Embedding model check failed" }
+  New-Item -ItemType File -Force -Path (Join-Path $runtime "memory.enabled") | Out-Null
+}
 Push-Location (Join-Path $PSScriptRoot "..\whispera")
 try {
-  & $python -c "from realtime.streaming_voice import StreamingRecognizer; from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3; LocalSmartTurnAnalyzerV3(sample_rate=16000); StreamingRecognizer().warmup()"
+  & $python -c "from realtime.backend_main import create_app; from realtime.streaming_voice import StreamingRecognizer; from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3; LocalSmartTurnAnalyzerV3(sample_rate=16000); StreamingRecognizer().warmup()"
   if ($LASTEXITCODE) { throw "Voice model check failed" }
+  if (!$CloudSpeech) {
+    & $python -c "from realtime.streaming_voice import LocalSpeech; LocalSpeech().warmup()"
+    if ($LASTEXITCODE) { throw "MeloTTS check failed" }
+    New-Item -ItemType File -Force -Path (Join-Path $runtime "melo.enabled") | Out-Null
+  }
   Push-Location electron-app
   try {
     npm run build:react

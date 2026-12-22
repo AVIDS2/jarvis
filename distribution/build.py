@@ -1,0 +1,57 @@
+"""Build Windows release assets from committed Jarvis and clean voice sources."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+here = Path(__file__).resolve().parent
+root = here.parent
+out = Path(sys.argv[1]).resolve()
+out.mkdir(parents=True,exist_ok=True)
+prefix = "Jarvis-0.3.0-rc.1"
+archive = out / (prefix + "-Resources.zip")
+exe = out / (prefix + "-Windows-x64.exe")
+for repo in (root, root.parent / "whispera"):
+    subprocess.run(["git","diff","--quiet","HEAD"],cwd=repo,check=True)
+with tempfile.TemporaryDirectory() as staging:
+    temp = Path(staging)
+    voice = temp / "whispera"
+    subprocess.run([sys.executable,str(here/"export-voice.py"),str(voice)],check=True)
+    subprocess.run(["git","archive","HEAD","--format=zip","-o",str(temp/"core.zip")],cwd=root,check=True)
+    with zipfile.ZipFile(temp/"core.zip") as z:
+        z.extractall(temp/"jarvis")
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for directory in (temp/"jarvis",voice):
+            for file in sorted(directory.rglob("*")):
+                if not file.is_file():
+                    continue
+                name = file.relative_to(temp).as_posix()
+                data = file.read_bytes()
+                if any(part.lower() in {".git","node_modules",".env","runtime","vendor","dist","__pycache__"} for part in file.parts):
+                    raise ValueError(name)
+                if file.suffix.lower() in {".log",".jsonl",".key",".pem",".pcm",".wav",".pdb",".db",".exe"}:
+                    raise ValueError(name)
+                if re.search(rb"(?:sk-[A-Za-z0-9_-]{23,}|gh[pousr]_[A-Za-z0-9]{26,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|[A-Z]:[\\/]Users[\\/]Lenovo)",data,re.I):
+                    raise ValueError("Private material in "+name)
+                z.writestr(name,data)
+    with zipfile.ZipFile(archive) as z:
+        assert z.testzip() is None
+        assert "whispera/llm-module/src/llm_module/llm.py" in z.namelist()
+        assert z.read("whispera/electron-app/renderer-react/public/character-scene.js") == (here/"scene.js").read_bytes()
+        print("Checked source files:",len(z.namelist()))
+compiler = Path(os.environ["WINDIR"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+subprocess.run([str(compiler),"/nologo","/platform:x64","/target:exe","/optimize",
+                "/reference:System.IO.Compression.FileSystem.dll","/out:"+str(exe),
+                "/resource:"+str(archive)+",desktop.zip",str(here/"Jarvis.cs")],check=True)
+extracted = Path(subprocess.check_output([str(exe),"--check"],text=True).strip())
+with zipfile.ZipFile(archive) as z:
+    for name in z.namelist():
+        if (extracted/name).read_bytes() != z.read(name):
+            raise ValueError("Launcher extraction mismatch: "+name)
+(out/"SHA256SUMS.txt").write_text("".join(hashlib.sha256(f.read_bytes()).hexdigest()+"  "+f.name+"\n"
+                                     for f in [archive,exe]),encoding="ascii")
+print("Verified EXE payload at",extracted)

@@ -30,85 +30,45 @@ Jarvis 不是一个把语音录下来再发给聊天接口的薄壳。它把实�
 
 ## 当前状态
 
-当前建议以 **Source Alpha** 方式发布：源码、启动脚本、扩展和验收脚本已经具备，适合开发者和中文社区用户体验、反馈和共建；暂时不把它包装成“开箱即用的安装包”。
+Windows 体验版提供带源码的联网安装程序与资源包。公开版使用原创声波环，保留灵动岛、设置预览和主题切换。程序未签名，安装前请对照发布页的 SHA-256 校验清单。
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
-| Pi Agent bridge | 可用 | 单一 Pi AgentSession，持久会话，MiMo OpenAI-compatible provider |
+| Pi Agent bridge | 可用 | 单一 Pi AgentSession，持久会话，DeepSeek 或 MiMo |
 | Whispera realtime | 可用 | ASR、VAD、打断、文本流、TTS、WebSocket |
 | 原生 Electron UI | 兼容入口 | legacy |
 | React + shadcn UI | 默认入口 | react，使用配套的 Whispera 灵动岛 |
-| 长期记忆 | 可选 | Pi bridge 的 Mem0 云端能力可单独配置；本地 embedding 默认关闭 |
+| 长期记忆 | 可选 | 默认 Mem0 OSS + 本地中文向量库，可切换托管版 |
 | 屏幕与桌面工具 | 可选 | 由扩展提供，危险动作需要明确授权和动作后验证 |
-| Windows 安装包 | 尚未随源码发布 | 当前优先保证源码可审阅、可复现 |
+| Windows 安装包 | 联网安装 | Windows x64，需要 Node.js 和 Python 3.11 |
 
 ## 快速开始
 
-Jarvis 当前是一个跨仓库集成层。为了让依赖边界清楚，三个仓库需要放在同一个父目录中：
+### Windows x64
 
-~~~text
-jarvis-workspace/
-├─ jarvis/       # 本仓库：Agent bridge、扩展和 Windows 启动入口
-├─ pi/           # 上游 Pi：AgentSession、Pi AI、coding-agent
-└─ whispera/     # Whispera：实时音频后端和 Electron 壳
-~~~
+从 [Releases](https://github.com/AVIDS2/jarvis/releases) 获取 EXE 或完整的 Resources 源码资源包。GitHub 自动生成的 Source code 压缩包只包含集成层。请先安装 Node.js 22.19 或更高版本和 Python 3.11 x64（含 py 启动器）。首次启动需要联网访问 npm、PyPI、GitHub Releases、Hugging Face 和 DeepSeek。
 
-### 1. 克隆源码
+- EXE 将同一份资源包解压到当前用户的 LocalAppData/JarvisVoice/0.3.0-rc.1。重复运行打开已安装版本。首次安装会下载 Electron、语音模型、向量模型和依赖。等待控制台完成，按提示输入自己的 DeepSeek API 密钥或预设 DEEPSEEK_API_KEY 环境变量。
+- 手动安装可将 Resources 解压到短路径，保留 jarvis 和 whispera 为同级目录，在解压目录下执行以下命令。Pi 由 npm 锁定版本安装。NetEase、YouTube 等扩展有独立的依赖和账号要求。
+- 密钥如手动输入会明文保存至本机 jarvis/.env。会话、记忆、日志位于 jarvis/runtime。不要公开个人安装目录。程序具有桌面和命令执行能力，只在可信电脑上使用。
 
 ~~~powershell
-New-Item -ItemType Directory -Force -Path .\jarvis-workspace | Out-Null
-Set-Location .\jarvis-workspace
-
-git clone https://github.com/AVIDS2/jarvis.git jarvis
-git clone https://github.com/earendil-works/pi.git pi
-git clone https://github.com/AVIDS2/Whispera.git whispera
+powershell.exe -NoProfile -File .\jarvis\distribution\Install.ps1
 ~~~
 
-jarvis/agent-bridge/package.json 使用本地 file:../../pi 依赖；不要把 pi 克隆到其他位置，否则 bridge 无法解析上游包。
+### 语音与记忆
 
-### 2. 准备 Pi
+默认在本机运行 X-ASR 流式字幕、SenseVoice 短句复核、Pipecat Smart Turn、MeloTTS 与 Mem0 开源版。语音在本机转写，最终文字、上下文、相关记忆和记忆提取请求发送到 DeepSeek，使用者承担 API 费用。只有确认断句后才把发言交给模型。停顿时会提前计算转写，继续说话就作废候选结果。识别到打断时停止排队音频。
 
-要求 Node.js 22.19+。
+在 jarvis/.env 中选择以下可选项，重启桥接与桌面程序后生效。
 
-~~~powershell
-Set-Location .\pi
-npm install
-npm run build
-~~~
+- JARVIS_STREAMING_TTS=qwen 使用 OpenRouter 远程合成，需 OPENROUTER_API_KEY。将待朗读文本传给语音服务。默认本地 melo 为单音色。
+- JARVIS_MEMORY_DISABLED=1 停用长期记忆。JARVIS_MEMORY_MODE=hosted 与 MEM0_API_KEY 启用 Mem0 托管版，会把查询和对话发送给 Mem0。两套记忆分开存储，不自动迁移。托管版需要有效的账户写入权限。
+- JARVIS_ASR_REFINE=0 可关闭 SenseVoice 复核以降低内存占用。安装时使用 -SkipRefine 可跳过该模型。
+- MINIMIND_SMART_TURN=0 使用静音阈值断句。默认使用浏览器回声消除。MINIMIND_ECHO_CANCELLATION_ENABLED=1 可额外启用 Windows 默认音频端点回环参考，按需测试。
+- JARVIS_VOICE_PROFILE=mimo 使用独立的小米云配置，需要小米账户额度。该模式会上传语音。
 
-### 3. 准备 Whispera 云端运行环境
-
-要求 Windows 10/11、PowerShell、Python 3.11 和 Node.js。云端 ASR/TTS 模式不要求本地大模型权重；如果要启用本地模型或本地 TTS，请按 [Whispera README](https://github.com/AVIDS2/Whispera) 准备对应资源。
-
-~~~powershell
-Set-Location ..\jarvis
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r .\requirements-cloud.txt
-
-npm install --prefix .\agent-bridge
-npm install --prefix ..\whispera\electron-app
-~~~
-
-### 4. 选择语音配置
-
-#### 低时延配置（Windows，Python 3.11）
-
-使用本仓库和 Whispera 的配套分支 `feat/realtime-pipecat`。已有 `.env` 时保留原文件。新装时从 `.env.example` 创建 `.env`。在本机配置 `DEEPSEEK_API_KEY` 和 `OPENROUTER_API_KEY`，也可用 Windows 用户环境变量。`MEM0_API_KEY` 可选。
-
-~~~powershell
-npm install --prefix ..\whispera\electron-app\renderer-react
-.\setup-streaming.ps1
-.\run.ps1
-~~~
-
-安装脚本创建独立的 `runtime/pipecat-env`，下载并校验约 134 MB 的 sherpa-onnx 双语识别模型，构建灵动岛并创建 `runtime/streaming.enabled`。安装后直接运行 `.\run.ps1` 即可。重启正在运行的旧服务后配置才生效。
-
-- 本机 AudioWorklet 采集 16 kHz 单声道 PCM，Silero 判断发言起点，Pipecat Smart Turn v3.2 判断停顿是否可以结束。模型超时或判断未说完时沿用静音阈值。`MINIMIND_SMART_TURN=0` 可单独停用语义判定。
-- 麦克风音频在本机识别。中间转写用于显示，最终转写和对话上下文交给 Pi 与 DeepSeek，待朗读文本通过 OpenRouter 交给 Qwen Audio 3.1 TTS Flash。启用 Mem0 时，还会向 Mem0 发送记忆查询和保存内容。外部服务各自计费。
-- `JARVIS_STREAMING_MODEL` 默认为 `deepseek-v4-flash`，也可选 `deepseek-v4-pro`。`JARVIS_VOICE_PROFILE=mimo` 可切回小米全云端链路。显式配置优先于安装标记。两条路径共享会话，切换前请确认服务商可接收已有上下文。
-- `node scripts/latency-benchmark.mjs` 输出后端首包与客户端预计播放时延。前者包含 VAD 尾静音，后者按 Web Audio 播放计划估算。打断确认仅表示收到中断事件。
-- `node scripts/realtime-smoke.mjs` 使用真实付费接口合成测试句并回放。隔离验收可在启动前设置 `JARVIS_MEMORY_DISABLED=1` 与单独的 `JARVIS_DATA_ROOT`，避免写入日常记忆和会话。
+在已安装资源包的 jarvis 目录执行 .\setup-streaming.ps1 可以重新校验并配置运行环境。脚本的 -CloudSpeech 或 -SkipMemory 选项在新安装时跳过相应本机模型。已有的本机标记不会被删除。
 
 #### 小米全云端配置
 
@@ -120,6 +80,7 @@ notepad .\.env
 至少配置：
 
 ~~~dotenv
+JARVIS_VOICE_PROFILE=mimo
 XIAOMI_API_KEY=替换为你自己的密钥
 JARVIS_MODEL=mimo-v2.6-flash
 JARVIS_ASSISTANT_NAME=Jarvis
@@ -128,7 +89,7 @@ JARVIS_PORT=3030
 
 XIAOMI_API_KEY 只写入本机 .env。 .env 已被 Git 忽略，绝不要把真实密钥提交到仓库、截图或 Issue。MiMo 官方文档：[OpenAI Chat Completions 兼容接口](https://mimo.mi.com/docs/en-US/api/chat/openai-api)。
 
-### 5. 启动
+### 启动
 
 本地开发不需要 Docker，也不需要 Docker Compose。启动脚本会读取 .env，拉起 Pi bridge 和 Whispera Electron 运行链路。
 
@@ -137,7 +98,7 @@ Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
 .\run.ps1
 ~~~
 
-可选 UI：
+开发仓库的其他入口需要另外安装对应前端，发行资源包仅提供 React 灵动岛。
 
 ~~~powershell
 # 旧版 Electron 语音界面
@@ -207,6 +168,17 @@ streamed text + audio + visual state
 
 ## 常用验收
 
+以下三项会产生 DeepSeek API 费用。使用独立测试会话和合成内容，默认关闭测试之外的个人数据读取。测试前先在当前进程设置 DEEPSEEK_API_KEY。运行目录为 jarvis。
+
+~~~powershell
+node agent-bridge/local-memory-live.mjs
+node scripts/memory-roundtrip.mjs
+.\runtime\pipecat-env\Scripts\python.exe scripts\voice-roundtrip.py
+~~~
+
+第一项验证 Mem0 落盘、重启和用户隔离。第二项验证两个不同的 Pi 会话。第三项以真实时间输入合成语音，记录后端首包和有声采样到达时间。它不打开麦克风，也不能代表实际扬声器发声时刻。
+
+
 先启动本地服务，再运行与当前环境匹配的检查：
 
 ~~~powershell
@@ -233,7 +205,7 @@ node --test .\agent-bridge\visual-state.test.mjs
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| XIAOMI_API_KEY | 空 | MiMo API 密钥，必填 |
+| XIAOMI_API_KEY | 空 | MiMo 云模式密钥 |
 | MEM0_API_KEY | 空 | Pi bridge 的可选云端长期记忆 |
 | JARVIS_MODEL | mimo-v2.6-flash | Pi 使用的模型 ID |
 | JARVIS_ASSISTANT_NAME | 未命名角色 | 运行时显示名称 |
@@ -249,7 +221,7 @@ node --test .\agent-bridge\visual-state.test.mjs
 - 当前优先支持 Windows 10/11，macOS/Linux 尚未作为发布目标验收。
 - 模型权重、语音资源、便携 Python runtime 和本地账号登录态不随源码发布。
 - React 灵动岛是默认入口，旧版界面通过 -Ui legacy 启动。
-- 本地 realtime Mem0 embedding 默认关闭；Pi bridge 的 Mem0 云端记忆是另一条可选能力。
+- 长期记忆由 Pi 桥接统一管理，语音后端不会重复写入。
 - 使用 MiMo、Mem0、Windows-MCP、网易云或 YouTube 等外部服务时，相关账号、网络、服务条款和费用由使用者负责。
 - 当前发布形式是源码 Alpha，尚未提供经过多硬件组合验证的 Windows 安装器。
 - 本地支持路径是直接运行 Node.js、Python 和 Electron；仓库内旧的 Docker 文件不代表当前推荐的本地开发方式。
@@ -274,10 +246,6 @@ Jarvis 的原创集成代码和项目扩展采用 [MIT License](./LICENSE)。本
 - [mem0ai/mem0](https://github.com/mem0ai/mem0)：Apache-2.0，可选长期记忆能力。
 - [linux.do](https://linux.do/)：中文开源社区交流与反馈来源。
 
-## 发布状态
+## 发布与验收
 
-仓库已经公开，当前公开的 Source Alpha 位于 [feat/full-foundation-baseline](https://github.com/AVIDS2/jarvis/tree/feat/full-foundation-baseline)。默认 main 分支按发布流程暂时保持原样，没有被直接覆盖；审阅通过后再通过 Pull Request 合并。
-
-公开分支已经包含 LICENSE、第三方声明、贡献指南和安全政策。绝不公开 .env、API key、runtime/、账号登录态或本地会话文件。
-
-这是一款正在成长的开源桌面 Agent。它的价值不只在“能回答”，更在于每次聆听、每次打断、每个工具动作和每个上下文都可以被看见、被验证、被继续改进。
+完整的公开版语音和桌面端源码放在每版 Resources 资源包中。构建方式见 [distribution](./distribution/README.md)。默认测量从 VAD 估计的说话结束到服务端发出第一段真实语音，未计入蓝牙设备和实际扬声器延迟。

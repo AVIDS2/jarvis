@@ -1,7 +1,10 @@
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const VOICES = ["冰糖", "茉莉", "苏打", "白桦", "Mia", "Chloe", "Milo", "Dean"] as const;
+const streaming = process.env.JARVIS_VOICE_PROFILE === "streaming";
+const voiceBase = (process.env.MINIMIND_BACKEND_HTTP_BASE || "http://127.0.0.1:8111").replace(/\/$/, "");
+const qwen: Record<string,string> = { 安欢: "longanhuan_v3.1", 余晓云: "yuxiaoyun_v3.1", 安明远: "anmingyuan_v3.1" };
+const VOICES = streaming ? Object.keys(qwen) : ["冰糖", "茉莉", "苏打", "白桦", "Mia", "Chloe", "Milo", "Dean"] as const;
 
 const parameters = Type.Object({
   voice: Type.Union(VOICES.map((voice) => Type.Literal(voice))),
@@ -12,7 +15,8 @@ const standbyParameters = Type.Object({
 });
 
 export default function (pi: ExtensionAPI) {
-  pi.registerTool({
+  // The local bilingual model has one fixed voice.
+  if (!streaming || process.env.JARVIS_STREAMING_TTS !== "melo") pi.registerTool({
     name: "set_tts_voice",
     label: "Set TTS Voice",
     description: "Change the configured assistant's cloud TTS voice for subsequent spoken replies.",
@@ -25,10 +29,10 @@ export default function (pi: ExtensionAPI) {
     parameters,
     async execute(_toolCallId, input) {
       const voice = String((input as { voice?: string }).voice || "").trim();
-      const response = await fetch("http://127.0.0.1:8111/control/tts/voice", {
+      const response = await fetch(voiceBase + "/control/tts/voice", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ voice }),
+        body: JSON.stringify({ voice: streaming ? qwen[voice] : voice }),
         signal: AbortSignal.timeout(5_000),
       });
       const payload = (await response.json().catch(() => ({}))) as {
