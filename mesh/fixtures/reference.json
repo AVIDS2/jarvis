@@ -1,0 +1,332 @@
+{
+  "sensor-01.csv": {
+    "sha": "6795ffabb23ea00de9dde0f3d618a769f011dffbb237168de9e0f3401c184fc2",
+    "bound": 50,
+    "result": [
+      {
+        "column": "温度",
+        "rows": 100,
+        "mean": 22.4,
+        "min": -16.5,
+        "max": 70.5,
+        "above": 21
+      },
+      {
+        "column": "湿度",
+        "rows": 100,
+        "mean": 50.0,
+        "min": 0.0,
+        "max": 100.0,
+        "above": 50
+      },
+      {
+        "column": "转速",
+        "rows": 100,
+        "mean": 1017.75,
+        "min": 901.0,
+        "max": 1143.0,
+        "above": 100
+      }
+    ]
+  },
+  "sensor-02.csv": {
+    "sha": "96d8c050ff480d2d0f15ea9dd34e8ebbc3df5ac767f199c0424ff8e68cbf5cf9",
+    "bound": 50,
+    "result": [
+      {
+        "column": "温度",
+        "rows": 200,
+        "mean": 24.96,
+        "min": -16.5,
+        "max": 70.5,
+        "above": 42
+      },
+      {
+        "column": "湿度",
+        "rows": 200,
+        "mean": 49.995,
+        "min": 0.0,
+        "max": 100.0,
+        "above": 99
+      },
+      {
+        "column": "转速",
+        "rows": 200,
+        "mean": 1019.5,
+        "min": 901.0,
+        "max": 1144.0,
+        "above": 200
+      }
+    ]
+  },
+  "sensor-03.csv": {
+    "sha": "da436c2f2af2fbe5661e80a3fcf4747d732692f40944e201f4f103b8d0ba3701",
+    "bound": 50,
+    "result": [
+      {
+        "column": "温度",
+        "rows": 300,
+        "mean": 25.33,
+        "min": -16.5,
+        "max": 68.5,
+        "above": 70
+      },
+      {
+        "column": "湿度",
+        "rows": 300,
+        "mean": 49.99,
+        "min": 0.0,
+        "max": 100.0,
+        "above": 148
+      },
+      {
+        "column": "转速",
+        "rows": 300,
+        "mean": 1021.25,
+        "min": 900.0,
+        "max": 1144.0,
+        "above": 300
+      }
+    ]
+  },
+  "sensor-04.csv": {
+    "sha": "fb44567e7c1cfd034e16acfdda3be10353482613bb0fec46e9d093bd232ce084",
+    "bound": 50,
+    "result": [
+      {
+        "column": "温度",
+        "rows": 400,
+        "mean": 26.715,
+        "min": -16.5,
+        "max": 70.5,
+        "above": 94
+      },
+      {
+        "column": "湿度",
+        "rows": 400,
+        "mean": 49.985,
+        "min": 0.0,
+        "max": 100.0,
+        "above": 197
+      },
+      {
+        "column": "转速",
+        "rows": 400,
+        "mean": 1021.1625,
+        "min": 900.0,
+        "max": 1144.0,
+        "above": 400
+      }
+    ]
+  },
+  "sensor-05.csv": {
+    "sha": "7502ffd98ed401e2fd47c1ce1bd88c166fe85ee7dab6eba28324fbc07cbbe947",
+    "bound": 50,
+    "result": [
+      {
+        "column": "温度",
+        "rows": 500,
+        "mean": 27.038,
+        "min": -16.5,
+        "max": 70.5,
+        "above": 118
+      },
+      {
+        "column": "湿度",
+        "rows": 500,
+        "mean": 49.98,
+        "min": 0.0,
+        "max": 100.0,
+        "above": 246
+      },
+      {
+        "column": "转速",
+        "rows": 500,
+        "mean": 1020.83,
+        "min": 900.0,
+        "max": 1144.0,
+        "above": 500
+      }
+    ]
+  },
+  "sensor-06.csv": {
+    "sha": "163f551b4b8c809ffde53e1c32d4b3812583645d8cf548caae25d17fa4250ccc",
+    "bound": 50,
+    "result": [
+      {
+        "column": "温度",
+        "rows": 600,
+        "mean": 26.065,
+        "min": -16.5,
+        "max": 68.5,
+        "above": 144
+      },
+      {
+        "column": "湿度",
+        "rows": 600,
+        "mean": 49.975,
+        "min": 0.0,
+        "max": 100.0,
+        "above": 295
+      },
+      {
+        "column": "转速",
+        "rows": 600,
+        "mean": 1021.6,
+        "min": 900.0,
+        "max": 1144.0,
+        "above": 600
+      }
+    ]
+  },
+  "sensor-07.csv": {
+    "sha": "4283789f6113c55746363f0a16a3962cf9f59636ca1dade38e3935e5dc25feb0",
+    "bound": 50,
+    "result": [
+      {
+        "column": "温度",
+        "rows": 700,
+        "mean": 27.127143,
+        "min": -16.5,
+        "max": 70.5,
+        "above": 168
+      },
+      {
+        "column": "湿度",
+        "rows": 700,
+        "mean": 49.97,
+        "min": 0.0,
+        "max": 100.0,
+        "above": 344
+      },
+      {
+        "column": "转速",
+        "rows": 700,
+        "mean": 1021.6,
+        "min": 900.0,
+        "max": 1144.0,
+        "above": 700
+      }
+    ]
+  },
+  "sensor-08.csv": {
+    "sha": "02970c2eedcc04376afda5620a00d0bac4c1c070ea3725266fd9a76614e38163",
+    "bound": 50,
+    "result": [
+      {
+        "column": "温度",
+        "rows": 800,
+        "mean": 27.10875,
+        "min": -16.5,
+        "max": 70.5,
+        "above": 191
+      },
+      {
+        "column": "湿度",
+        "rows": 800,
+        "mean": 49.965,
+        "min": 0.0,
+        "max": 100.0,
+        "above": 393
+      },
+      {
+        "column": "转速",
+        "rows": 800,
+        "mean": 1021.425,
+        "min": 900.0,
+        "max": 1144.0,
+        "above": 800
+      }
+    ]
+  },
+  "sensor-09.csv": {
+    "sha": "c03acc63f1032f8bc6b5e5fd171143c00c473e141349a8130eb9986c6a45fefe",
+    "bound": 50,
+    "result": [
+      {
+        "column": "温度",
+        "rows": 900,
+        "mean": 26.245556,
+        "min": -16.5,
+        "max": 68.5,
+        "above": 217
+      },
+      {
+        "column": "湿度",
+        "rows": 900,
+        "mean": 49.96,
+        "min": 0.0,
+        "max": 100.0,
+        "above": 442
+      },
+      {
+        "column": "转速",
+        "rows": 900,
+        "mean": 1021.677778,
+        "min": 900.0,
+        "max": 1144.0,
+        "above": 900
+      }
+    ]
+  },
+  "sensor-10.csv": {
+    "sha": "3db760e093c039adebfd423327607c275b3924e6d763b6b3982f6c5d760f51d6",
+    "bound": 50,
+    "result": [
+      {
+        "column": "温度",
+        "rows": 1000,
+        "mean": 27.276,
+        "min": -16.5,
+        "max": 70.5,
+        "above": 241
+      },
+      {
+        "column": "湿度",
+        "rows": 1000,
+        "mean": 49.955,
+        "min": 0.0,
+        "max": 100.0,
+        "above": 491
+      },
+      {
+        "column": "转速",
+        "rows": 1000,
+        "mean": 1021.985,
+        "min": 900.0,
+        "max": 1144.0,
+        "above": 1000
+      }
+    ]
+  },
+  "sensor-07-old.csv": {
+    "sha": "a51425cbfdd98ae9600ce23104ab89dc2c442139c10b79fc6cb28ddba9efbdd8",
+    "bound": 50,
+    "result": [
+      {
+        "column": "温度",
+        "rows": 700,
+        "mean": 27.128571,
+        "min": -16.5,
+        "max": 70.5,
+        "above": 168
+      },
+      {
+        "column": "湿度",
+        "rows": 700,
+        "mean": 49.97,
+        "min": 0.0,
+        "max": 100.0,
+        "above": 344
+      },
+      {
+        "column": "转速",
+        "rows": 700,
+        "mean": 1021.6,
+        "min": 900.0,
+        "max": 1144.0,
+        "above": 700
+      }
+    ]
+  }
+}

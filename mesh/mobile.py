@@ -1,0 +1,263 @@
+"""Phone broker. Only a loopback control page can issue short-lived invitations."""
+import asyncio,base64,datetime as dt,hashlib,html,io,json,os,re,secrets,ssl,threading,time,urllib.error,uuid
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from pathlib import Path
+import qrcode
+from array import array
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes,serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from websockets.asyncio.client import connect
+from agent import Client
+from launch import STATE, direct, PORT
+from relay import host,supervise
+
+ROOT=Path(__file__).resolve().parent
+ORIGIN='http://127.0.0.1:19446'
+GRANTS=STATE/'mobile-grants.json'
+CSRF=secrets.token_urlsafe(32)
+invitations={}
+lock=threading.RLock()
+stop=threading.Event()
+pin=''
+def digest(value): return hashlib.sha256(value).hexdigest()
+def identity():
+    global pin
+    pem=STATE/'mobile.pem'
+    if not pem.exists():
+        key=ec.generate_private_key(ec.SECP256R1())
+        name=x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME,'Jarvis Mobile')])
+        now=dt.datetime.now(dt.timezone.utc)
+        cert=(x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+              .serial_number(x509.random_serial_number()).not_valid_before(now-dt.timedelta(days=1))
+              .not_valid_after(now+dt.timedelta(days=1095)).sign(key,hashes.SHA256()))
+        with pem.open('xb') as f:
+            f.write(cert.public_bytes(serialization.Encoding.PEM))
+            f.write(key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+    pin=x509.load_pem_x509_certificate(pem.read_bytes()).fingerprint(hashes.SHA256()).hex()
+    ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version=ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(pem)
+    return ctx
+
+def grants():
+    return json.loads(GRANTS.read_text()) if GRANTS.exists() else {}
+
+def update(key,value):
+    with lock:
+        d=grants()
+        if value is None: d.pop(key,None)
+        else: d[key]=value
+        tmp=GRANTS.with_suffix('.tmp')
+        tmp.write_text(json.dumps(d),encoding='ascii')
+        tmp.replace(GRANTS)
+
+def invite(voice=False,share=False,session=''):
+    if not re.fullmatch(r'jarvis-[a-zA-Z0-9_.-]{1,85}',session): session='jarvis-mobile-'+secrets.token_hex(8)
+    code=secrets.token_urlsafe(32)
+    with lock:
+        invitations.clear()
+        invitations[code]=(time.monotonic()+300,voice,share,session)
+    return 'J4|'+host().split('@')[-1]+'|'+pin+'|'+code
+
+def pair(code):
+    with lock:
+        v=invitations.pop(code,None)
+    if not v or time.monotonic()>v[0]: raise PermissionError()
+    admin=direct()
+    ticket=admin.call('ticket',role='phone')
+    phone=admin.call('pair',code=ticket['code'],name='Android · '+secrets.token_hex(2))
+    if phone['role']!='phone': raise PermissionError()
+    data=dict(id=phone['id'],voice=v[1],session=v[3])
+    update(digest(phone['token'].encode()),data)
+    if v[2]: admin.call('notebook',op='share',enabled=True,id=phone['id'])
+    return phone['token']
+
+def revoke(k):
+    data=grants().get(k)
+    if data:
+        update(k,None)
+        direct().call('device',id=data['id'],disable=True)
+
+def response(s):
+    a=s['ambient']
+    return dict(type='state',devices=[{k:d[k] for k in ('role','name','online')} for d in s['devices']],
+                environment={k:a.get(k) for k in ('soc_c','free_mb','c3','activity','shared','quiet','prompt','destination')},
+                notes=a['notes'],alerts=a['alerts'],planner=s['planner'],
+                tasks=[{k:t.get(k) for k in ('id','name','worker','state','witnessed','checksum','result')} for t in s['tasks'][:8]])
+
+def sample(client):
+    raw=(ROOT/'fixtures/sample.csv').read_bytes()
+    return client.call('submit',name='Android-demo.csv',bound=50,nonce=uuid.uuid4().hex,
+                       sha=digest(raw),raw=base64.b64encode(raw).decode())
+
+class Page(BaseHTTPRequestHandler):
+    def log_message(self,*args): pass
+    def do_POST(self):
+        from urllib.parse import parse_qs
+        if self.headers.get('Host')!=ORIGIN[7:] or self.headers.get('Origin')!=ORIGIN: return self.send_error(403)
+        n=int(self.headers.get('Content-Length',0))
+        if not 0<n<1024: return self.send_error(400)
+        data=parse_qs(self.rfile.read(n).decode())
+        if data.get('csrf')!=[CSRF]: return self.send_error(403)
+        if self.path=='/invite':
+            code=invite('voice' in data,'share' in data,data.get('session',[''])[0])
+            out=io.BytesIO()
+            qrcode.make(code).save(out,format='PNG')
+            return self.page('<h2>在手机上扫一扫</h2><img width="296" src="data:image/png;base64,'+
+                base64.b64encode(out.getvalue()).decode()+'"><p>仅限本人，五分钟内有效一次。二维码包含临时授权，请勿分享。</p><details><summary>手动连接串</summary><textarea readonly>'+html.escape(code)+'</textarea></details><a href="/">返回设备中心</a>')
+        if self.path=='/revoke':
+            try: revoke(data.get('key',[''])[0])
+            except OSError: return self.page('手机网关已停用此授权。请在 X3 管理页确认撤销。')
+        elif self.path=='/close':
+            with lock: invitations.clear()
+        else: return self.send_error(404)
+        self.send_response(303);self.send_header('Location','/');self.end_headers()
+    def do_GET(self):
+        if self.headers.get('Host')!=ORIGIN[7:] or self.path!='/': return self.send_error(403)
+        field='<input type=hidden name=csrf value="'+CSRF+'">'
+        try:
+            s=direct().call('state')
+            devices=''.join('<p>'+html.escape(d['name'])+' · '+('在线' if d['online'] else '离线')+'</p>' for d in s['devices'])
+        except OSError: devices='<p>协调端不可用，请先启动工作台。</p>'
+        sid=''
+        try: sid=(STATE/'current-session.txt').read_text().strip()
+        except OSError: pass
+        share_session=('<label><input type=checkbox name=session value="'+html.escape(sid)+'"> 接续当前电脑会话，仅限本人</label>') if sid else ''
+        phones=''.join('<form method=post action="/revoke">'+field+
+          '<input type=hidden name=key value="'+key+'">'+html.escape(d['id'])+(' · 语音与工具' if d['voice'] else ' · 任务')+
+          ' <button>撤销</button></form>' for key,d in grants().items())
+        self.page('<h1>设备中心</h1>'+devices+'<hr><h2>连接 Android</h2><form method=post action="/invite">'+field+
+          '<label><input type=checkbox name=share> 允许读写共享记忆与提醒</label>'+
+          '<label><input type=checkbox name=voice> 允许语音、文字和电脑智能体工具</label>'+share_session+
+          '<p>只给自己的手机开启语音。授权后可以调用桌面工具，文本和相关记忆会发送给模型服务商。</p>'+
+          '<button>生成配对二维码</button></form><form method=post action="/close">'+field+'<button>取消未使用的二维码</button></form>'+
+          phones+'<p><a href="https://127.0.0.1:19443/">管理任务与共享权限 ↗</a></p>')
+    def page(self,body):
+        data=('<!doctype html><html lang=zh><meta charset=utf-8><title>Jarvis · 设备中心</title><style>body{background:#0b1017;color:#edf1fa;font:16px/1.65 system-ui;margin:6vh auto;max-width:520px;padding:24px}b,a{color:#74e4ca}p{color:#b3c2d7}label{display:block;padding:6px 0}button{cursor:pointer;border:0;padding:11px 18px;border-radius:20px;background:#85eed3;color:#0d2420;font-weight:bold;margin:6px 0}hr{border:1px solid #24303e}</style><b>JARVIS　/　MESH</b>'+body+'</html>').encode()
+        self.send_response(200)
+        self.send_header('Content-Type','text/html; charset=utf-8')
+        self.send_header('Cache-Control','no-store')
+        self.send_header('Content-Security-Policy',"default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'")
+        self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+
+
+EVENTS={'asr.partial','asr.completed','assistant.started','assistant.delta','assistant.audio.chunk',
+        'assistant.audio.completed','assistant.completed','assistant.interrupted','session.ready','vad','error'}
+async def voice_events(ws,send):
+    async for raw in ws:
+        e=json.loads(raw)
+        if e.get('type')=='assistant.audio.chunk':
+            pcm=array('f',base64.b64decode(e['data']))
+            e['data']=base64.b64encode(array('h',(max(-32768,min(32767,int(v*32768))) for v in pcm))).decode()
+        if e.get('type') in EVENTS:
+            await send({k:e[k] for k in ('type','text','data','sample_rate','interrupted','auto_interrupt','speaking') if k in e})
+
+async def handle(reader,writer):
+    ws=pump=None
+    async def send(data):
+        writer.write(json.dumps(data,ensure_ascii=False,separators=(',',':')).encode()+b'\n')
+        await asyncio.wait_for(writer.drain(),8)
+    async def read(timeout):
+        raw=await asyncio.wait_for(reader.readline(),timeout)
+        if not raw: raise EOFError()
+        o=json.loads(raw)
+        if not isinstance(o,dict): raise ValueError()
+        return o
+    async def end():
+        nonlocal ws,pump
+        if pump: pump.cancel()
+        if ws: await ws.close()
+        ws=pump=None
+    try:
+        first=await read(8)
+        token=first.get('token','')
+        if 'code' in first: token=await asyncio.to_thread(pair,first['code'])
+        key=digest(token.encode())
+        grant=grants().get(key)
+        if not grant: raise PermissionError()
+        client=Client(PORT,STATE/'hub.pem',token,(STATE/'direct.txt').read_text().strip())
+        visible=False
+        async def snapshot():
+            nonlocal verified
+            s=await asyncio.to_thread(client.call,'state',visible=visible)
+            if s['role']!='phone' or s['id']!=grant['id']: raise PermissionError()
+            verified=time.monotonic()
+            await send(response(s))
+        verified=0
+        await snapshot()
+        await send(dict(type='paired',token=token,voice=grant['voice']))
+        while True:
+            m=await read(16)
+            t=m.get('type')
+            if time.monotonic()-verified>=5 or t in ('start','text','poll'):
+                if key not in grants(): raise PermissionError()
+                if t!='poll': await snapshot()
+            if t=='poll':
+                visible=m.get('visible') is True
+                await snapshot()
+            elif t=='logout':
+                await asyncio.to_thread(client.call,'logout')
+                update(key,None)
+                raise PermissionError()
+            elif t in ('sample','save','ack','forget'):
+                try:
+                    if t=='sample': await asyncio.to_thread(sample,client)
+                    else:
+                        data={k:m[k] for k in ('id','text','minutes','revision') if k in m}
+                        await asyncio.to_thread(client.call,'notebook',op=t,**data)
+                    await snapshot()
+                except urllib.error.HTTPError as err:
+                    if err.code==401: raise PermissionError()
+                    await send(dict(type='error',text='请检查共享授权、内容及任务状态'))
+            elif t=='end': await end()
+            elif grant['voice'] and t in ('start','text','pcm','interrupt','play'):
+                if pump and pump.done(): await end()
+                if not ws:
+                    if t=='pcm':
+                        await send(dict(type='error',text='语音已断开，请重新连接'))
+                        continue
+                    if t not in ('start','text'): continue
+                    try:
+                        ws=await connect('ws://127.0.0.1:8111/ws/realtime',proxy=None,open_timeout=4,close_timeout=1)
+                    except OSError:
+                        await send(dict(type='error',text='请先在电脑上启动语音服务'))
+                        continue
+                    await ws.send(json.dumps(dict(type='session.start',session_id=grant['session'],
+                                   client='jarvis-android',playback_feedback=True,logging_enabled=False,tts_options={})))
+                    pump=asyncio.create_task(voice_events(ws,send))
+                if t=='pcm':
+                    raw=base64.b64decode(m['data'],validate=True)
+                    if len(raw)>8192 or len(raw)%2: raise ValueError()
+                    await ws.send(raw)
+                elif t=='text' and 0<len(m['text'].strip())<=1200:
+                    await ws.send(json.dumps(dict(type='text.input',text=m['text'],request_id=uuid.uuid4().hex,tts_options={})))
+                elif t=='interrupt': await ws.send('{"type":"interrupt"}')
+                elif t=='play': await ws.send(json.dumps(dict(type='playback.state',active=m.get('active') is True)))
+    except (PermissionError,urllib.error.HTTPError) as exc:
+        if isinstance(exc,PermissionError) or exc.code==401:
+            await send(dict(type='revoked'))
+    except (EOFError,OSError,ValueError,KeyError,TypeError,AttributeError,asyncio.TimeoutError): pass
+    finally:
+        writer.close()
+        await end()
+
+async def main():
+    STATE.mkdir(exist_ok=True,parents=True)
+    server=await asyncio.start_server(handle,'127.0.0.1',19445,ssl=identity(),ssl_handshake_timeout=6,limit=16384)
+    panel=ThreadingHTTPServer(('127.0.0.1',19446),Page)
+    threading.Thread(target=panel.serve_forever,daemon=True).start()
+    print('Device center',ORIGIN,flush=True)
+    with open(STATE/'mobile-relay.log','ab') as log:
+        relay=threading.Thread(target=supervise,args=(stop,log),daemon=True)
+        relay.start()
+        try:
+            async with server:
+                while not (STATE/'mobile.stop').exists(): await asyncio.sleep(1)
+        finally:
+            stop.set()
+            panel.shutdown()
+            relay.join(8)
+            (STATE/'mobile.stop').unlink(missing_ok=True)
+
+if __name__=='__main__': asyncio.run(main())

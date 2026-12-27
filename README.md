@@ -8,9 +8,9 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-111827.svg)](./LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%2F11-2563eb.svg)](#快速开始)
-[![Release](https://img.shields.io/badge/Windows-v0.3.0-177864.svg)](https://github.com/AVIDS2/jarvis/releases/tag/v0.3.0)
+[![Release](https://img.shields.io/badge/Windows-v0.4.0-177864.svg)](https://github.com/AVIDS2/jarvis/releases/tag/v0.4.0)
 
-[下载 Windows x64](https://github.com/AVIDS2/jarvis/releases/download/v0.3.0/Jarvis-0.3.0-Windows-x64.exe) · [快速开始](#快速开始) · [了解架构](#它是怎么工作的) · [参与贡献](./CONTRIBUTING.md) · [安全说明](./SECURITY.md)
+[下载 Android APK](https://github.com/AVIDS2/jarvis/releases/download/v0.4.0/Jarvis-0.4.0-Android.apk) · [下载 Windows x64](https://github.com/AVIDS2/jarvis/releases/download/v0.4.0/Jarvis-0.4.0-Windows-x64.exe) · [快速开始](#快速开始) · [了解架构](#它是怎么工作的) · [参与贡献](./CONTRIBUTING.md) · [安全说明](./SECURITY.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 
 ## 当前状态
 
-v0.3.0 为 Windows x64 提供联网安装程序和完整桌面源码包。新版灵动岛可快速调整音量、选择麦克风、切换打断模式和指针跟随。公开版使用原创声波环，支持窗口外指针方向与主题切换。
+v0.4.0 为 Windows x64 提供联网安装程序和完整桌面源码包。新版灵动岛可快速调整音量、选择麦克风、切换打断模式和指针跟随。公开版使用原创声波环，支持窗口外指针方向与主题切换。
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
@@ -42,26 +42,34 @@ v0.3.0 为 Windows x64 提供联网安装程序和完整桌面源码包。新版
 | 屏幕与桌面工具 | 可选 | 由扩展提供，危险动作需要明确授权和动作后验证 |
 | Windows 安装包 | 联网安装 | Windows x64，需要 Node.js 和 Python 3.11 |
 
+## 0.4.0 多端版
+
+[手机与板端部署指南](mesh/MOBILE.md) · [Android APK](https://github.com/AVIDS2/jarvis/releases/download/v0.4.0/Jarvis-0.4.0-Android.apk) · [独立多端配套源码](https://github.com/AVIDS2/jarvis/releases/download/v0.4.0/Jarvis-0.4.0-Mesh.zip)
+
+手机和电脑共用同一套 React 灵动岛。Android 可扫码配对、实时语音、收发文字、接收通知、提交示例任务，在授权后接续电脑会话和访问共享记忆。X3 保存状态、核验结果与接续任务。VPS 转发加密连接和确认任务摘要，不持有模型密钥。可选 ESP32-C3 提供独立按键与活动输入。
+
+首次使用请先完成桌面安装，再按多端指南配置自有 X3 和 VPS。Windows 端语音服务、手机网关和 X3 需要在线。安装 APK 不会自动开通公共服务器。旧版与新版的桌面目录分开，跨端配置仍保存在当前 Windows 用户的 JarvisMesh 目录。
+
 ## 快速开始
 
 ### Windows x64 安装
 
 | 下载 | 用途 |
 | --- | --- |
-| [Jarvis-0.3.0-Windows-x64.exe](https://github.com/AVIDS2/jarvis/releases/download/v0.3.0/Jarvis-0.3.0-Windows-x64.exe) | 推荐。内嵌下方资源包，首次启动联网安装依赖和模型 |
-| [Jarvis-0.3.0-Resources.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.3.0/Jarvis-0.3.0-Resources.zip) | 手动安装，包含 Jarvis 和配套 Whispera 桌面源码。GitHub 自动生成的 Source code 只有集成层 |
-| [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.3.0/SHA256SUMS.txt) | 程序未签名。运行前请对照下方命令输出核验相应文件 |
+| [Jarvis-0.4.0-Windows-x64.exe](https://github.com/AVIDS2/jarvis/releases/download/v0.4.0/Jarvis-0.4.0-Windows-x64.exe) | 推荐。内嵌下方资源包，首次启动联网安装依赖和模型 |
+| [Jarvis-0.4.0-Resources.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.4.0/Jarvis-0.4.0-Resources.zip) | 手动安装，包含 Jarvis 和配套 Whispera 桌面源码。GitHub 自动生成的 Source code 只有集成层 |
+| [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.4.0/SHA256SUMS.txt) | 程序未签名。运行前请对照下方命令输出核验相应文件 |
 
 1. 准备 Windows 10/11 x64、Node.js 22.19 或更新版本、Python 3.11 x64 和 py 启动器。安装需要访问 npm、PyPI、GitHub 和 Hugging Face。
 2. 在下载目录打开 PowerShell，执行下方校验命令。确认一致后双击 EXE，按提示输入自己的 DeepSeek API 密钥，或提前配置 DEEPSEEK_API_KEY 环境变量。基础安装提供 MeloTTS、Pipecat 断句和本地 Mem0。
 3. 若要使用 MOSS Nano、M5-TTS、Pocket 中文和 RightNow Duplex，请另装 Git 和 uv，退出旧窗口后用下方第二条命令启动一次。完成后日常双击 EXE 即可。高级包需要额外下载模型、第三方源码和 CPU 版 PyTorch。
 
 ~~~powershell
-Get-FileHash .\Jarvis-0.3.0-Windows-x64.exe -Algorithm SHA256
-.\Jarvis-0.3.0-Windows-x64.exe --local-voice
+Get-FileHash .\Jarvis-0.4.0-Windows-x64.exe -Algorithm SHA256
+.\Jarvis-0.4.0-Windows-x64.exe --local-voice
 ~~~
 
-**升级和隐私**　从系统托盘退出旧版后再启动新版。EXE 安装到 %LOCALAPPDATA%\JarvisVoice\0.3.0，保留旧版目录，不自动迁移密钥、会话或记忆。手动输入的密钥明文保存在本机 jarvis\.env，运行数据保存在 jarvis\runtime。请勿分享这两个位置。桌面智能体能调用本机工具，建议仅在可信电脑运行。
+**升级和隐私**　从系统托盘退出旧版后再启动新版。EXE 安装到 %LOCALAPPDATA%\JarvisVoice\0.4.0，保留旧版目录，不自动迁移密钥、会话或记忆。手动输入的密钥明文保存在本机 jarvis\.env，运行数据保存在 jarvis\runtime。请勿分享这两个位置。桌面智能体能调用本机工具，建议仅在可信电脑运行。
 
 **数据流**　默认在本机转写语音并合成声音。对话文本、上下文、相关记忆与记忆提取请求会发送到 DeepSeek，并按账户费率计费。可用 JARVIS_MEMORY_DISABLED=1 关闭长期记忆。确认断句后才提交发言，继续说话会作废停顿期间的候选转写。
 
@@ -75,7 +83,7 @@ git clone https://github.com/AVIDS2/Whispera.git whispera
 powershell.exe -NoProfile -File .\jarvis\distribution\Install.ps1 -LocalVoice
 ~~~
 
-跨端设备功能需要单独部署同级 mesh 工作台，未部署时可独立使用桌面语音。网易云、YouTube 等扩展有独立的依赖和账号要求。
+跨端工作台源码在 jarvis/mesh 内，可按需部署。未部署时可独立使用桌面语音。网易云、YouTube 等扩展有独立的依赖和账号要求。
 
 ### 双向语音与打断
 
@@ -264,7 +272,7 @@ node --test .\agent-bridge\visual-state.test.mjs
 
 ## 已知限制
 
-- 当前优先支持 Windows 10/11，macOS/Linux 尚未作为发布目标验收。
+- 桌面支持 Windows 10/11，手机提供 Android APK。iOS 可使用局域网网页，未提供原生 iOS 客户端。
 - ASR、TTS 与向量模型需另行下载。资源包包含 Silero VAD 和对应许可证，不包含 Python 环境或本机账号数据。
 - React 灵动岛是默认入口，旧版界面通过 -Ui legacy 启动。
 - 长期记忆由 Pi 桥接统一管理，语音后端不会重复写入。

@@ -6,8 +6,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
-const entry = resolve(process.cwd(), process.cwd().endsWith("agent-bridge")
-  ? "../../mesh/island.py" : "../mesh/island.py");
+const root = resolve(process.cwd(), process.cwd().endsWith("agent-bridge") ? ".." : ".");
+const bundled = resolve(root, "mesh/island.py");
+const entry = existsSync(bundled) ? bundled : resolve(root, "../mesh/island.py");
 const actions = ["status", "inspect", "sample", "draft", "recall"];
 
 export default function (pi: ExtensionAPI) {

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/mark.svg"><title>Jarvis · 设备与任务</title><link rel="stylesheet" href="/ui.css">
+<script defer src="/ui.js"></script></head>
+<body>
+<header><div class="wrap bar"><b class="logo"><i></i> Jarvis</b><span class="network" id="who">跨端工作台</span><button hidden id="logout">退出</button></div></header>
+<main class="wrap">
+<section id="pair" class="box">
+<div class="eyebrow">JARVIS &nbsp; / &nbsp; DEVICES</div><h1>连接你的设备</h1>
+<p>在电脑端生成一次性配对码。连接后，可在这里提交数据、查看进度和下载结果。</p>
+<form id="auth"><label>设备名称<input id="deviceName" required maxlength="30" value="我的手机" autocomplete="off"></label>
+<label>8 位配对码<input id="code" required pattern="[0-9]{8}" maxlength="8" inputmode="numeric" autocomplete="one-time-code" placeholder="输入配对码"></label>
+<button class="solid">配对并进入</button></form></section>
+<section hidden id="board">
+<div class="bar title"><div><div class="eyebrow">WORKSPACE &nbsp; / &nbsp; 04</div><h1>设备与任务</h1></div>
+<div><button hidden id="invite">＋ 配对手机</button> <button id="refresh">刷新</button></div></div>
+<div id="inviteBox" hidden class="box"></div>
+<div class="bar"><h2>设备网络</h2><span id="count"></span></div>
+<div class="nodes" id="nodes"></div>
+<section class="box ambient">
+<div class="bar"><h2>环境与提醒</h2><small id="routeLabel"></small></div>
+<div id="telemetry"></div>
+<div id="nudge" role="status" aria-live="polite"></div>
+<details id="notebook"><summary>共享记忆 <span id="noteCount"></span></summary>
+<div id="controls" class="bar">
+<select id="route" aria-label="提醒目的地"><option value="auto">自动选择终端</option><option value="desktop">仅灵动岛</option><option value="phone">仅手机</option></select>
+<button id="quiet" type="button"></button></div>
+<div id="shares"></div>
+<div id="alerts"></div>
+<form id="remember">
+<label>跨端记忆<input required maxlength="240" id="memo" placeholder="例：下次演示前先核验 v2"></label>
+<div class="bar"><label>提醒时间 <select id="minutes"><option value="0">仅保存</option><option value="1">1 分钟后</option><option value="15">15 分钟后</option><option value="60">1 小时后</option><option value="1440">明天此时</option></select></label>
+<label class="permission" id="voiceLabel"><input type="checkbox" id="voice">允许语音模型读取</label>
+<button class="solid" id="saveNote">保存记忆</button><button id="abortEdit" type="button" hidden>取消修改</button></div>
+</form>
+<small>内容保存在 X3，管理端和获授权的手机共享。开放语音后，主动查询时该条内容会交给对话模型。</small>
+<input id="search" type="search" placeholder="搜索共享记忆" aria-label="搜索共享记忆">
+<div id="notes"></div></details>
+</section>
+<section class="box missions">
+<div class="bar"><h2>跨端智能体</h2><small id="brain"></small></div>
+<div class="bar"><span id="current"></span><a href="/demo" id="viewDemo" target="_blank" rel="noopener">查看演示页 ↗</a></div>
+<div class="actions"><select id="release" aria-label="演示页版本"><option value="v1">v1 · 起始页</option><option value="v2">v2 · 接续页</option><option value="v3">v3 · 故障演练</option></select>
+<button id="inspect">只检查</button><button id="publish" hidden>发布并实测</button></div>
+<small id="verification"></small><div id="missions"></div>
+</section>
+<div id="panels">
+<section class="box compose"><h2>新建统计任务</h2><p>按列计算均值、极值和超出阈值的次数。</p>
+<form id="upload"><label for="csv" class="file"><b id="filename">选择 CSV 文件</b><small>可多选 1–10 份 · 合计 512 KiB</small></label>
+<input id="csv" class="accessible" multiple type="file" accept=".csv,text/csv"><div class="samples"><button type="button" class="link" id="demo">单份示例</button> <button type="button" class="link" id="ten">十份示例</button></div>
+<div id="policy" hidden><label>输入版本<input id="version" value="v2" maxlength="32"></label>
+<label class="permission"><input type="checkbox" id="allow">允许 X3 在电脑离线后接手</label><small>关闭时只在 Windows 计算，未完成的任务会等待电脑恢复。</small>
+<label class="permission"><input type="checkbox" id="smart">由智能体规划执行步骤</label></div>
+<label>异常阈值（严格大于）<input type="number" required min="0" max="1000000000000" id="bound" value="50" step="any"></label>
+<button id="submit" class="solid">提交给 Windows</button></form>
+<small>X3 保存进度和核验记录。VPS 仅记录随机任务号和结果摘要。</small></section>
+<section class="box flow"><div class="bar"><h2>最近任务</h2><button class="link" id="compose">＋ 新建任务</button></div>
+<div id="tasks"></div></section>
+</div></section>
+<div id="status" hidden role="status" aria-live="polite"></div>
+<dialog id="edit"><form id="editForm"><h2>设备管理</h2><p id="details"></p>
+<label>显示名称<input id="rename" required maxlength="30"></label>
+<div class="bar"><button type="button" id="disable"></button><button id="close" type="button">关闭</button><button class="solid">保存</button></div></form></dialog>
+</main></body></html>
