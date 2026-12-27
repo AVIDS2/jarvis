@@ -1,11 +1,13 @@
-# Windows desktop candidate
+# Windows desktop 0.3.0
 
-The Resources zip is the complete source for both the Jarvis integration and the paired voice desktop build. The executable embeds the same zip. Neither contains a personal profile, model cache, Node installation or Python environment. Run Install.ps1 from a trusted checkout or use the launcher. The default storage directory is %LOCALAPPDATA%\JarvisVoice\0.3.0-rc.1. Protect the .env and runtime directories. This app can execute tools and send conversational context to remote models.
+The Resources zip is the complete source for both the Jarvis integration and the paired voice desktop build. The executable embeds the same zip. Neither contains a personal profile, model cache, Node installation or Python environment. Run Install.ps1 from a trusted checkout or use the launcher. The default storage directory is %LOCALAPPDATA%\JarvisVoice\0.3.0. Protect the .env and runtime directories. This app can execute tools and send conversational context to remote models.
+
+Double-click the launcher for the base installation. Run it once with --local-voice to install optional local voices and the duplex controller with Git and uv. The equivalent PowerShell option is -LocalVoice on Install.ps1. Use --check for extraction only.
 
 To rebuild the executable from the downloaded Resources archive, compile from its parent folder on Windows x64 with the .NET Framework compiler. Adjust the two filenames if needed.
 
 ~~~powershell
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /platform:x64 /target:exe /optimize /reference:System.IO.Compression.FileSystem.dll /out:Jarvis.exe /resource:Jarvis-0.3.0-rc.1-Resources.zip,desktop.zip .\jarvis\distribution\Jarvis.cs
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /platform:x64 /target:exe /optimize /reference:System.IO.Compression.FileSystem.dll /out:Jarvis.exe /resource:Jarvis-0.3.0-Resources.zip,desktop.zip .\jarvis\distribution\Jarvis.cs
 .\Jarvis.exe --check
 ~~~
 

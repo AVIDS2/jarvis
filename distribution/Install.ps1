@@ -1,9 +1,12 @@
-param([switch]$SetupOnly)
+param([switch]$SetupOnly, [switch]$LocalVoice)
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $app = Join-Path $root "..\whispera\electron-app"
 $marker = Join-Path $root "runtime\desktop-installed"
 $envFile = Join-Path $root ".env"
+if ($LocalVoice -and (!(Get-Command git -ErrorAction SilentlyContinue) -or !(Get-Command uv -ErrorAction SilentlyContinue))) {
+  throw "Install Git and uv for --local-voice, or run without this option for MeloTTS."
+}
 if (!(Test-Path -LiteralPath $marker)) {
   Write-Host "Jarvis streams chat and memory extraction to DeepSeek. Speech and memory storage are local."
   Write-Host "The desktop agent has access to local tools. Use only on your own computer."
@@ -23,6 +26,9 @@ if (!(Test-Path -LiteralPath $marker)) {
   & (Join-Path $root "setup-streaming.ps1")
   if (!(Test-Path (Join-Path $app "renderer-react\dist\index.html"))) { throw "Missing renderer" }
   New-Item -ItemType File -Path $marker -Force | Out-Null
+}
+if ($LocalVoice) {
+  & (Join-Path $root "setup-local-voice.ps1")
 }
 if ($SetupOnly) { return }
 if (!(Test-Path $envFile)) {

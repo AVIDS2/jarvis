@@ -8,9 +8,9 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-111827.svg)](./LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%2F11-2563eb.svg)](#快速开始)
-[![Status: Alpha](https://img.shields.io/badge/status-source%20alpha-f59e0b.svg)](#当前状态)
+[![Release](https://img.shields.io/badge/Windows-v0.3.0-177864.svg)](https://github.com/AVIDS2/jarvis/releases/tag/v0.3.0)
 
-[快速开始](#快速开始) · [了解架构](#它是怎么工作的) · [参与贡献](./CONTRIBUTING.md) · [安全说明](./SECURITY.md)
+[下载 Windows x64](https://github.com/AVIDS2/jarvis/releases/download/v0.3.0/Jarvis-0.3.0-Windows-x64.exe) · [快速开始](#快速开始) · [了解架构](#它是怎么工作的) · [参与贡献](./CONTRIBUTING.md) · [安全说明](./SECURITY.md)
 
 </div>
 
@@ -18,7 +18,7 @@
 
 ## 先看它能做什么
 
-Jarvis 不是一个把语音录下来再发给聊天接口的薄壳。它把实时音频、持久 Agent 会话和桌面行动连接成一条可以观察、可以中断、可以继续的工作流。
+在灵动岛上点「开始语音对话」，让 Jarvis 讲一个故事。它说到一半时试着说「等一下，换成一句话总结」。你也可以按 Ctrl + J 改用文字，或按 Ctrl + 逗号切换语音设置。
 
 - **实时语音**：中英流式 ASR 或云端 ASR、流式文本、流式 TTS；讲话时可以打断正在播报的回应。
 - **连续上下文**：Pi AgentSession 负责会话持久化和官方上下文压缩，不在 UI 层复制一套聊天状态。
@@ -30,7 +30,7 @@ Jarvis 不是一个把语音录下来再发给聊天接口的薄壳。它把实�
 
 ## 当前状态
 
-Windows 体验版提供带源码的联网安装程序与资源包。公开版使用原创声波环，保留灵动岛、设置预览和主题切换。程序未签名，安装前请对照发布页的 SHA-256 校验清单。
+v0.3.0 为 Windows x64 提供联网安装程序和完整桌面源码包。新版灵动岛可快速调整音量、选择麦克风、切换打断模式和指针跟随。公开版使用原创声波环，支持窗口外指针方向与主题切换。
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
@@ -44,35 +44,38 @@ Windows 体验版提供带源码的联网安装程序与资源包。公开版使
 
 ## 快速开始
 
-### 从配套源码安装新版灵动岛
+### Windows x64 安装
 
-在 Windows 上安装下文列出的依赖后，在一个新目录里执行以下命令。两个仓库需使用同名分支并放在同一级目录。已发布的安装包和此开发分支分别更新。
+| 下载 | 用途 |
+| --- | --- |
+| [Jarvis-0.3.0-Windows-x64.exe](https://github.com/AVIDS2/jarvis/releases/download/v0.3.0/Jarvis-0.3.0-Windows-x64.exe) | 推荐。内嵌下方资源包，首次启动联网安装依赖和模型 |
+| [Jarvis-0.3.0-Resources.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.3.0/Jarvis-0.3.0-Resources.zip) | 手动安装，包含 Jarvis 和配套 Whispera 桌面源码。GitHub 自动生成的 Source code 只有集成层 |
+| [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.3.0/SHA256SUMS.txt) | 程序未签名。运行前请对照下方命令输出核验相应文件 |
 
-~~~powershell
-git clone -b feat/realtime-pipecat-public https://github.com/AVIDS2/jarvis.git jarvis
-git clone -b feat/realtime-pipecat-public https://github.com/AVIDS2/Whispera.git whispera
-powershell.exe -NoProfile -File .\jarvis\distribution\Install.ps1 -SetupOnly
-powershell.exe -NoProfile -File .\jarvis\setup-local-voice.ps1
-powershell.exe -NoProfile -File .\jarvis\distribution\Install.ps1
-~~~
-
-公开版使用支持指针跟随的原创声波环。灵动岛的快捷控制提供音量、麦克风和打断模式，按 Ctrl + 逗号打开语音设置，按 Ctrl + J 切换文字对话。跨端设备功能需要单独部署同级 mesh 工作台，未部署时可独立使用桌面语音。
-
-### Windows x64
-
-从 [Releases](https://github.com/AVIDS2/jarvis/releases) 获取 EXE 或完整的 Resources 源码资源包。GitHub 自动生成的 Source code 压缩包只包含集成层。请先安装 Node.js 22.19 或更高版本和 Python 3.11 x64（含 py 启动器）。首次启动需要联网访问 npm、PyPI、GitHub Releases、Hugging Face 和 DeepSeek。
-
-- EXE 将同一份资源包解压到当前用户的 LocalAppData/JarvisVoice/0.3.0-rc.1。重复运行打开已安装版本。首次安装会下载 Electron、语音模型、向量模型和依赖。等待控制台完成，按提示输入自己的 DeepSeek API 密钥或预设 DEEPSEEK_API_KEY 环境变量。
-- 手动安装可将 Resources 解压到短路径，保留 jarvis 和 whispera 为同级目录，在解压目录下执行以下命令。Pi 由 npm 锁定版本安装。NetEase、YouTube 等扩展有独立的依赖和账号要求。
-- 密钥如手动输入会明文保存至本机 jarvis/.env。会话、记忆、日志位于 jarvis/runtime。不要公开个人安装目录。程序具有桌面和命令执行能力，只在可信电脑上使用。
+1. 准备 Windows 10/11 x64、Node.js 22.19 或更新版本、Python 3.11 x64 和 py 启动器。安装需要访问 npm、PyPI、GitHub 和 Hugging Face。
+2. 在下载目录打开 PowerShell，执行下方校验命令。确认一致后双击 EXE，按提示输入自己的 DeepSeek API 密钥，或提前配置 DEEPSEEK_API_KEY 环境变量。基础安装提供 MeloTTS、Pipecat 断句和本地 Mem0。
+3. 若要使用 MOSS Nano、M5-TTS、Pocket 中文和 RightNow Duplex，请另装 Git 和 uv，退出旧窗口后用下方第二条命令启动一次。完成后日常双击 EXE 即可。高级包需要额外下载模型、第三方源码和 CPU 版 PyTorch。
 
 ~~~powershell
-powershell.exe -NoProfile -File .\jarvis\distribution\Install.ps1
+Get-FileHash .\Jarvis-0.3.0-Windows-x64.exe -Algorithm SHA256
+.\Jarvis-0.3.0-Windows-x64.exe --local-voice
 ~~~
 
-### 语音与记忆
+**升级和隐私**　从系统托盘退出旧版后再启动新版。EXE 安装到 %LOCALAPPDATA%\JarvisVoice\0.3.0，保留旧版目录，不自动迁移密钥、会话或记忆。手动输入的密钥明文保存在本机 jarvis\.env，运行数据保存在 jarvis\runtime。请勿分享这两个位置。桌面智能体能调用本机工具，建议仅在可信电脑运行。
 
-默认在本机运行 X-ASR 流式字幕、SenseVoice 短句复核、Pipecat Smart Turn、MeloTTS 与 Mem0 开源版。语音在本机转写，最终文字、上下文、相关记忆和记忆提取请求发送到 DeepSeek，使用者承担 API 费用。只有确认断句后才把发言交给模型。停顿时会提前计算转写，继续说话就作废候选结果。识别到打断时停止排队音频。
+**数据流**　默认在本机转写语音并合成声音。对话文本、上下文、相关记忆与记忆提取请求会发送到 DeepSeek，并按账户费率计费。可用 JARVIS_MEMORY_DISABLED=1 关闭长期记忆。确认断句后才提交发言，继续说话会作废停顿期间的候选转写。
+
+### 从资源包或源码安装
+
+解压 Resources.zip 到短路径，保留 jarvis 和 whispera 同级目录。也可用下方前两条命令从两个仓库的 main 分支获取源码。已解压资源包的用户直接执行第三条命令。只需基础语音时去掉 -LocalVoice。
+
+~~~powershell
+git clone https://github.com/AVIDS2/jarvis.git jarvis
+git clone https://github.com/AVIDS2/Whispera.git whispera
+powershell.exe -NoProfile -File .\jarvis\distribution\Install.ps1 -LocalVoice
+~~~
+
+跨端设备功能需要单独部署同级 mesh 工作台，未部署时可独立使用桌面语音。网易云、YouTube 等扩展有独立的依赖和账号要求。
 
 ### 双向语音与打断
 
@@ -245,6 +248,9 @@ node --test .\agent-bridge\visual-state.test.mjs
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
+| DEEPSEEK_API_KEY | 空 | 默认流式配置的文本推理与记忆提取 |
+| JARVIS_STREAMING_MODEL | deepseek-v4-flash | 流式配置的推理模型 |
+| JARVIS_ALLOW_CLOUD_TTS | 0 | 允许手动配置云端语音合成 |
 | XIAOMI_API_KEY | 空 | MiMo 云模式密钥 |
 | MEM0_API_KEY | 空 | Pi bridge 的可选云端长期记忆 |
 | JARVIS_MODEL | mimo-v2.6-flash | Pi 使用的模型 ID |
@@ -259,11 +265,11 @@ node --test .\agent-bridge\visual-state.test.mjs
 ## 已知限制
 
 - 当前优先支持 Windows 10/11，macOS/Linux 尚未作为发布目标验收。
-- 模型权重、语音资源、便携 Python runtime 和本地账号登录态不随源码发布。
+- ASR、TTS 与向量模型需另行下载。资源包包含 Silero VAD 和对应许可证，不包含 Python 环境或本机账号数据。
 - React 灵动岛是默认入口，旧版界面通过 -Ui legacy 启动。
 - 长期记忆由 Pi 桥接统一管理，语音后端不会重复写入。
 - 使用 MiMo、Mem0、Windows-MCP、网易云或 YouTube 等外部服务时，相关账号、网络、服务条款和费用由使用者负责。
-- 当前发布形式是源码 Alpha，尚未提供经过多硬件组合验证的 Windows 安装器。
+- 安装程序需要联网。端到端响应时间取决于 CPU、模型预热、网络和音频设备，无法保证每轮低于一秒。
 - 本地支持路径是直接运行 Node.js、Python 和 Electron；仓库内旧的 Docker 文件不代表当前推荐的本地开发方式。
 
 ## 贡献方式

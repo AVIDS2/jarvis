@@ -12,7 +12,7 @@ here = Path(__file__).resolve().parent
 root = here.parent
 out = Path(sys.argv[1]).resolve()
 out.mkdir(parents=True,exist_ok=True)
-prefix = "Jarvis-0.3.0-rc.1"
+prefix = "Jarvis-0.3.0"
 archive = out / (prefix + "-Resources.zip")
 exe = out / (prefix + "-Windows-x64.exe")
 for repo in (root, root.parent / "whispera"):
@@ -41,6 +41,11 @@ with tempfile.TemporaryDirectory() as staging:
     with zipfile.ZipFile(archive) as z:
         assert z.testzip() is None
         assert "whispera/llm-module/src/llm_module/llm.py" in z.namelist()
+        for member in ("whispera/electron-app/speech-settings.cjs", "whispera/realtime/turn_worker.py",
+                       "whispera/realtime/local_voice_worker.py", "jarvis/setup-local-voice.ps1",
+                       "jarvis/packages/jarvis-mesh/extensions/mesh.ts", "whispera/model/vad/silero_vad.onnx"):
+            if member not in z.namelist():
+                raise ValueError("Missing required source: " + member)
         assert z.read("whispera/electron-app/renderer-react/public/character-scene.js") == (here/"scene.js").read_bytes()
         print("Checked source files:",len(z.namelist()))
 compiler = Path(os.environ["WINDIR"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"

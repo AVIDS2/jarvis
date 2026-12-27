@@ -4,12 +4,21 @@ using System.IO.Compression;
 using System.Diagnostics;
 using System.Reflection;
 
+[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyFileVersion("0.3.0.0")]
+[assembly: AssemblyProduct("Jarvis")]
+[assembly: AssemblyTitle("Jarvis Windows x64")]
 class Jarvis {
     static int Main(string[] args) {
         bool check = args.Length == 1 && args[0] == "--check";
+        bool localVoice = args.Length == 1 && args[0] == "--local-voice";
+        if (args.Length != 0 && !check && !localVoice) {
+            Console.Error.WriteLine("Usage: Jarvis-0.3.0-Windows-x64.exe [--check | --local-voice]");
+            return 2;
+        }
         try {
             var parent = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var dest = Path.Combine(parent, "JarvisVoice", "0.3.0-rc.1");
+            var dest = Path.Combine(parent, "JarvisVoice", "0.3.0");
             if (check) dest = Path.Combine(Path.GetTempPath(), "JarvisTest-" + Guid.NewGuid());
             if (!Directory.Exists(dest)) {
                 Directory.CreateDirectory(Path.GetDirectoryName(dest));
@@ -27,7 +36,7 @@ class Jarvis {
                 throw new InvalidDataException("Incomplete Jarvis files at " + dest);
             if (check) { Console.WriteLine(dest); return 0; }
             var config = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-                "-NoProfile -ExecutionPolicy RemoteSigned -File \"" + script + "\"");
+                "-NoProfile -ExecutionPolicy RemoteSigned -File \"" + script + "\"" + (localVoice ? " -LocalVoice" : ""));
             config.WorkingDirectory = dest;
             config.UseShellExecute = false;
             using (var process = Process.Start(config)) {
