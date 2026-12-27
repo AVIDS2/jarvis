@@ -44,6 +44,20 @@ Windows 体验版提供带源码的联网安装程序与资源包。公开版使
 
 ## 快速开始
 
+### 从配套源码安装新版灵动岛
+
+在 Windows 上安装下文列出的依赖后，在一个新目录里执行以下命令。两个仓库需使用同名分支并放在同一级目录。已发布的安装包和此开发分支分别更新。
+
+~~~powershell
+git clone -b feat/realtime-pipecat-public https://github.com/AVIDS2/jarvis.git jarvis
+git clone -b feat/realtime-pipecat-public https://github.com/AVIDS2/Whispera.git whispera
+powershell.exe -NoProfile -File .\jarvis\distribution\Install.ps1 -SetupOnly
+powershell.exe -NoProfile -File .\jarvis\setup-local-voice.ps1
+powershell.exe -NoProfile -File .\jarvis\distribution\Install.ps1
+~~~
+
+公开版使用支持指针跟随的原创声波环。灵动岛的快捷控制提供音量、麦克风和打断模式，按 Ctrl + 逗号打开语音设置，按 Ctrl + J 切换文字对话。跨端设备功能需要单独部署同级 mesh 工作台，未部署时可独立使用桌面语音。
+
 ### Windows x64
 
 从 [Releases](https://github.com/AVIDS2/jarvis/releases) 获取 EXE 或完整的 Resources 源码资源包。GitHub 自动生成的 Source code 压缩包只包含集成层。请先安装 Node.js 22.19 或更高版本和 Python 3.11 x64（含 py 启动器）。首次启动需要联网访问 npm、PyPI、GitHub Releases、Hugging Face 和 DeepSeek。
@@ -60,9 +74,35 @@ powershell.exe -NoProfile -File .\jarvis\distribution\Install.ps1
 
 默认在本机运行 X-ASR 流式字幕、SenseVoice 短句复核、Pipecat Smart Turn、MeloTTS 与 Mem0 开源版。语音在本机转写，最终文字、上下文、相关记忆和记忆提取请求发送到 DeepSeek，使用者承担 API 费用。只有确认断句后才把发言交给模型。停顿时会提前计算转写，继续说话就作废候选结果。识别到打断时停止排队音频。
 
+### 双向语音与打断
+
+已有流式语音环境的电脑，在 jarvis 目录执行以下命令。需要 Windows、Git、uv 和 Python 3.11。首次安装需要下载模型，后续语音处理不依赖语音服务商。保留 runtime 下已有的 ASR 和 MeloTTS。
+
+~~~powershell
+.\setup-local-voice.ps1
+.\setup-local-voice.ps1 -VerifyOnly
+.\run.ps1
+~~~
+
+安装脚本在 runtime/voice-lab 中创建隔离环境，按固定提交下载源码和模型，并核对模型文件。首次安装且没有已保存的选择时，写入 MOSS Nano 和智能判断。已有偏好不会被覆盖。在灵动岛“设置 → 模型与语音 → 声音与打断”切换，下一轮生效。完整退出后重启桌面应用，才能加载新版语音服务与界面。
+
+| 本地引擎 | 适用场景 |
+|---|---|
+| MOSS Nano | 推荐。流式接收文本并分批解码语音。极短数字、单词等整轮交给本地 Melo，音色有差别 |
+| M5-TTS | 可对比音色。Windows 版本缺少完整的上游数字读法处理，本机 CPU 合成速度慢于播放 |
+| Pocket 中文 | 6 层蒸馏版。先生成一段声学表示再分块解码，仅建议用于中文测试 |
+| MeloTTS | 基础安装的本地语音，也是启动失败时的备用引擎。已出声的内容不自动重播 |
+| CosyVoice 3 | 旧实验选项。需另行执行 .\setup-cosy.ps1 -Cpu，本机冷启动较慢 |
+
+- 智能判断用 Pipecat 检测停顿。播放时将麦克风和播放参考交给本地 RightNow Duplex 话轮控制器，结合语音活动、信号强弱、回声和持续时间区分附和与插话。控制器加载失败、超时或结果过旧时，仍可使用声学判断。全双工灵敏度更高，适合戴耳机。轮流说话仍支持手动打断。
+- 流式配置默认关闭云端语音，即使旧密钥仍在 .env 里。保留 DeepSeek 处理文本推理和记忆提取，发给模型的内容可能包含上下文与相关记忆。三套新本地合成器使用固定音色，暂不支持情绪指令。
+- 离线回归用 runtime/pipecat-env/Scripts/python.exe -B 运行 scripts/verify-streaming-tts.py moss、scripts/verify-overlap.py、scripts/verify-turn-controller.py --fixtures 和 scripts/verify-turn-controller.py --integrated。scripts/voice-roundtrip.py moss 以及追加 --conversation 的版本会把合成问题的转写发给真实 DeepSeek 并产生费用。测试数据保存在独立的 runtime/accept-* 目录。
+
+### 旧版可选项
+
 在 jarvis/.env 中选择以下可选项，重启桥接与桌面程序后生效。
 
-- JARVIS_STREAMING_TTS=qwen 使用 OpenRouter 远程合成，需 OPENROUTER_API_KEY。将待朗读文本传给语音服务。默认本地 melo 为单音色。
+- 显式设置 JARVIS_ALLOW_CLOUD_TTS=1 后才允许启用旧版豆包、千问等网络语音。另设 JARVIS_STREAMING_TTS=qwen 使用 OpenRouter 远程合成，需 OPENROUTER_API_KEY。将待朗读文本传给语音服务。默认本地 melo 为单音色。
 - JARVIS_MEMORY_DISABLED=1 停用长期记忆。JARVIS_MEMORY_MODE=hosted 与 MEM0_API_KEY 启用 Mem0 托管版，会把查询和对话发送给 Mem0。两套记忆分开存储，不自动迁移。托管版需要有效的账户写入权限。
 - JARVIS_ASR_REFINE=0 可关闭 SenseVoice 复核以降低内存占用。安装时使用 -SkipRefine 可跳过该模型。
 - MINIMIND_SMART_TURN=0 使用静音阈值断句。默认使用浏览器回声消除。MINIMIND_ECHO_CANCELLATION_ENABLED=1 可额外启用 Windows 默认音频端点回环参考，按需测试。

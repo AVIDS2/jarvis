@@ -27,9 +27,31 @@
   const profiles = {blob:[1,1,3],pebble:[1.1,.84,3],bean:[.92,1,2],egg:[.86,1.12,1],squircle:[1,1,4],tablet:[1.14,.8,4],capsule:[1.24,.72,2],cylinder:[.8,1.18,4],hex:[1,1,6],gem:[1,1,5],crystal:[.79,1.16,6],wedge:[1,.86,3],shield:[1,1.1,5],dome:[1,.87,1],arch:[.88,1,4],cloud:[1.15,.8,8],teardrop:[.84,1.15,3],leaf:[1,.82,2]}
   let settings = {}, phase = "idle", x=0,y=0, start=-5000, action="", last=0, frame
   const reduce = matchMedia("(prefers-reduced-motion:reduce)")
+  let enabled = false, unsubscribe, targetX = 0, targetY = 0
+  const listeners = new AbortController()
+  function aim(px,py) {
+    if (!enabled || document.hidden || !Number.isFinite(px) || !Number.isFinite(py)) return
+    const rect = svg.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    targetX = Math.tanh((px-rect.left-rect.width/2)/(innerWidth*.31))
+    targetY = Math.tanh((py-rect.top-rect.height/2)/(innerHeight*.31))
+  }
+  function setPointerFollow(value) {
+    enabled = Boolean(value && !settings.paused && !settings.manualHold)
+    if (enabled) {
+      unsubscribe ??= window.desktopWindow?.onPointer?.(point=>aim(point.x,point.y))
+    } else {
+      unsubscribe?.()
+      unsubscribe = undefined
+      targetX = targetY = 0
+    }
+  }
   function render(ms) {
     frame=requestAnimationFrame(render)
-    if(ms-last<32) return
+    if(ms-last<15) return
+    const ease = 1-Math.exp(-(ms-last)/90)
+    x += (targetX-x)*ease
+    y += (targetY-y)*ease
     last=ms
     const s=settings, pose=s.manualHold?s.pose:s.offset
     const still=reduce.matches||s.paused||s.manualHold
@@ -40,7 +62,8 @@
     const u=still?1:Math.min(1,(ms-start)/750)
     const spin=action==="spin"?360*(1-(1-u)**3):0
     const bounce=action==="bounce"?-22*Math.sin(u*Math.PI):0
-    const dx=s.followPointer&&!still?x*7:0, dy=s.followPointer&&!still?y*7:0
+    const dx=still?0:x*14, dy=still?0:y*14
+    bars.forEach(bar=>bar.setAttribute("transform","translate("+x*10+" "+y*10+")"))
     const wave=s.autoTricks?Math.sin(t*1.7)*3:0
     orbit.setAttribute("transform","translate("+(dx+(pose?.tx||0)*.2)+" "+(dy+bounce+wave+(pose?.ty||0)*.2)+") rotate("+(spin+(pose?.spin||pose?.roll||0))+") scale("+(w*Math.cos((pose?.turn||0)*.009))+" "+(h*Math.cos((pose?.tilt||0)*.009))+")")
     let d=""
@@ -66,6 +89,7 @@
   }
   function configure(s) {
     settings=s
+    setPointerFollow(s.followPointer ?? true)
     const base=palette[s.color]
     const colors=s.inkMode && s.inkMode!=="preset"?[s.inkFrom,s.inkTo,s.inkFrom]:base?[base,base,base]:["#4cdcef","#8284ff","#ed82d0"]
     stops.forEach(row=>row.forEach((v,i)=>v.setAttribute("stop-color",colors[i])))
@@ -76,13 +100,18 @@
     for(const node of [...bars,...sparks])node.setAttribute("fill",ink)
   }
   function play(name){action=name; start=performance.now()}
-  window.addEventListener("pointermove",e=>{x=e.clientX/innerWidth*2-1;y=e.clientY/innerHeight*2-1})
-  window.addEventListener("whispera:orb-state",e=>{phase=e.detail?.mode||"idle"})
-  window.addEventListener("whispera:character-settings",e=>configure(e.detail))
-  window.addEventListener("whispera:character-action",e=>play(e.detail.action))
+  const options = {signal:listeners.signal}
+  window.addEventListener("pointermove", e=>aim(e.clientX,e.clientY), {...options,capture:true,passive:true})
+  window.addEventListener("whispera:orb-state",e=>{phase=e.detail?.mode||"idle"}, options)
+  window.addEventListener("whispera:character-settings",e=>configure(e.detail), options)
+  window.addEventListener("whispera:character-action",e=>play(e.detail.action), options)
   svg.addEventListener("click",()=>play("burst"))
   configure({})
-  window.__whisperaVisual={mount,setCharacterSettings:configure,runCharacterAction:play,destroy(){cancelAnimationFrame(frame);stage.remove()}}
+  window.__whisperaVisual={
+    mount, setCharacterSettings:configure, runCharacterAction:play, setPointerFollow,
+    getPointerState:()=>({enabled,x,y}),
+    destroy(){setPointerFollow(false);listeners.abort();cancelAnimationFrame(frame);stage.remove()}
+  }
   window.dispatchEvent(new CustomEvent("whispera:visual-ready"))
   frame=requestAnimationFrame(render)
 })()

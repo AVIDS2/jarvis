@@ -48,6 +48,9 @@ export function visualStateFromToolStart(event) {
       effect: input.effect,
     });
   }
+  if (toolName === "mesh_agent") {
+    return visualStateEvent("radar", { source: toolName, phase: "tool_start", priority: 65 });
+  }
   if (toolName === "delegate_task") return visualStateEvent("orbit", { source: toolName, priority: 65 });
   if (toolName === "grep" || toolName === "find") return visualStateEvent("radar", { source: toolName, priority: 60 });
   if (toolName === "read" || toolName === "ls") return visualStateEvent("searching", { source: toolName, priority: 55 });

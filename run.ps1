@@ -24,7 +24,7 @@ if (!$env:JARVIS_VOICE_PROFILE -and (Test-Path (Join-Path $root "runtime/streami
   $env:JARVIS_VOICE_PROFILE = "streaming"
 }
 if ($env:JARVIS_VOICE_PROFILE -eq "streaming") {
-  if (!$env:JARVIS_STREAMING_TTS -and (Test-Path (Join-Path $root "runtime/melo.enabled"))) {
+  if (($env:JARVIS_ALLOW_CLOUD_TTS -ne "1" -or !$env:JARVIS_STREAMING_TTS) -and (Test-Path (Join-Path $root "runtime/melo.enabled"))) {
     $env:JARVIS_STREAMING_TTS = "melo"
   }
   $env:JARVIS_MODEL = if ($env:JARVIS_STREAMING_MODEL) { $env:JARVIS_STREAMING_MODEL } else { "deepseek-v4-flash" }
