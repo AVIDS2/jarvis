@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="352" viewBox="0 0 1200 352" role="img" aria-labelledby="title desc">
+<title id="title">Jarvis · One voice across devices</title>
+<desc id="desc">A glowing voice waveform connects a desktop and a phone.</desc>
+<defs>
+  <clipPath id="edge"><rect width="1200" height="352" rx="24"/></clipPath>
+  <radialGradient id="aura"><stop stop-color="#9abaff" stop-opacity=".84"/><stop offset="1" stop-color="#9abaff" stop-opacity="0"/></radialGradient>
+  <linearGradient id="spectrum" x1="0" y1="0" x2="1" y2=".85">
+    <stop stop-color="#047ea3"/><stop offset=".48" stop-color="#2d78ee"/><stop offset="1" stop-color="#814fe7"/>
+  </linearGradient>
+  <linearGradient id="surface" x2=".7" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#f2f6ff"/></linearGradient>
+</defs>
+<g clip-path="url(#edge)">
+  <rect width="1200" height="352" fill="#f2f6ff"/>
+  <ellipse cx="834" cy="183" rx="467" ry="329" fill="url(#aura)"/>
+  <g fill="#84a0cd" opacity=".6"><circle cx="418" cy="18" r="1.8"/><circle cx="711" cy="191" r="0.9"/><circle cx="1004" cy="22" r="0.9"/><circle cx="513" cy="199" r="0.9"/><circle cx="806" cy="34" r="1.8"/><circle cx="1099" cy="215" r="0.9"/><circle cx="608" cy="54" r="0.9"/><circle cx="901" cy="239" r="0.9"/><circle cx="1194" cy="82" r="1.8"/><circle cx="703" cy="271" r="0.9"/><circle cx="996" cy="118" r="0.9"/><circle cx="505" cy="311" r="0.9"/><circle cx="798" cy="162" r="1.8"/><circle cx="1091" cy="15" r="0.9"/><circle cx="600" cy="214" r="0.9"/><circle cx="893" cy="71" r="0.9"/><circle cx="1186" cy="274" r="1.8"/><circle cx="695" cy="135" r="0.9"/><circle cx="988" cy="342" r="0.9"/><circle cx="497" cy="207" r="0.9"/><circle cx="790" cy="74" r="1.8"/><circle cx="1083" cy="287" r="0.9"/><circle cx="592" cy="158" r="0.9"/><circle cx="885" cy="31" r="0.9"/><circle cx="1178" cy="250" r="1.8"/><circle cx="687" cy="127" r="0.9"/><circle cx="980" cy="6" r="0.9"/><circle cx="489" cy="231" r="0.9"/><circle cx="782" cy="114" r="1.8"/><circle cx="1075" cy="343" r="0.9"/><circle cx="584" cy="230" r="0.9"/><circle cx="877" cy="119" r="0.9"/><circle cx="1170" cy="10" r="1.8"/><circle cx="679" cy="247" r="0.9"/><circle cx="972" cy="142" r="0.9"/><circle cx="481" cy="39" r="0.9"/><circle cx="774" cy="282" r="1.8"/><circle cx="1067" cy="183" r="0.9"/><circle cx="576" cy="86" r="0.9"/><circle cx="869" cy="335" r="0.9"/><circle cx="1162" cy="242" r="1.8"/><circle cx="671" cy="151" r="0.9"/><circle cx="964" cy="62" r="0.9"/><circle cx="473" cy="319" r="0.9"/><circle cx="766" cy="234" r="1.8"/><circle cx="1059" cy="151" r="0.9"/><circle cx="568" cy="70" r="0.9"/><circle cx="861" cy="335" r="0.9"/><circle cx="1154" cy="258" r="1.8"/><circle cx="663" cy="183" r="0.9"/><circle cx="956" cy="110" r="0.9"/><circle cx="465" cy="39" r="0.9"/><circle cx="758" cy="314" r="1.8"/><circle cx="1051" cy="247" r="0.9"/><circle cx="560" cy="182" r="0.9"/><circle cx="853" cy="119" r="0.9"/><circle cx="1146" cy="58" r="1.8"/><circle cx="655" cy="343" r="0.9"/><circle cx="948" cy="286" r="0.9"/><circle cx="457" cy="231" r="0.9"/><circle cx="750" cy="178" r="1.8"/><circle cx="1043" cy="127" r="0.9"/><circle cx="552" cy="78" r="0.9"/><circle cx="845" cy="31" r="0.9"/><circle cx="1138" cy="330" r="1.8"/><circle cx="647" cy="287" r="0.9"/><circle cx="940" cy="246" r="0.9"/></g>
+  <g fill="none" stroke="#84a0cd">
+    <circle cx="837" cy="176" r="324" opacity=".17"/>
+    <circle cx="837" cy="176" r="257" opacity=".26"/>
+    <circle cx="837" cy="176" r="184" opacity=".42" stroke-dasharray="2 7"/>
+    <ellipse cx="837" cy="176" rx="364" ry="100" transform="rotate(-14 837 176)" opacity=".52"/>
+  </g>
+  <g fill="#047ea3"><circle cx="582" cy="208" r="4"/><circle cx="946" cy="47" r="3"/><circle cx="1010" cy="232" r="4"/></g>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
+    <g transform="translate(80 73)" fill="none" stroke="url(#spectrum)" stroke-width="5" stroke-linecap="round"><path d="M0 -2.5v5 M9 -9.5v19 M18 -15.5v31 M27 -6.5v13 M36 -11.5v23 M45 -4v8"/></g>
+    <text x="143" y="80" fill="#047ea3" font-size="19" font-weight="700" letter-spacing="3">VOICE AGENT</text>
+    <text x="70" y="208" fill="#0d1b3d" font-size="135" letter-spacing="-6" font-weight="700">Jarvis</text>
+    <text x="80" y="274" fill="#3e5477" font-size="33" font-weight="400">One voice across devices.</text>
+  </g>
+  <path d="M602 176h460" stroke="url(#spectrum)" stroke-width="3" stroke-dasharray="3 7" stroke-linecap="round"/>
+  <g transform="translate(837 176)">
+    <circle r="126" fill="#e7f0ff" stroke="#84a0cd" stroke-opacity=".7"/>
+    <circle r="115" stroke="url(#spectrum)" fill="none" opacity=".45"/>
+    <g fill="none" stroke="url(#spectrum)" stroke-width="1.6" opacity=".86">
+    <ellipse rx="83.0" ry="79.0" transform="rotate(0.00)"/>
+    <ellipse rx="83.3" ry="77.2" transform="rotate(3.91)"/>
+    <ellipse rx="84.2" ry="72.0" transform="rotate(7.83)"/>
+    <ellipse rx="85.5" ry="64.4" transform="rotate(11.74)"/>
+    <ellipse rx="87.3" ry="55.5" transform="rotate(15.65)"/>
+    <ellipse rx="89.4" ry="46.9" transform="rotate(19.57)"/>
+    <ellipse rx="91.5" ry="39.9" transform="rotate(23.48)"/>
+    <ellipse rx="93.7" ry="35.8" transform="rotate(27.39)"/>
+    <ellipse rx="95.6" ry="35.2" transform="rotate(31.30)"/>
+    <ellipse rx="97.2" ry="38.2" transform="rotate(35.22)"/>
+    <ellipse rx="98.3" ry="44.3" transform="rotate(39.13)"/>
+    <ellipse rx="98.9" ry="52.5" transform="rotate(43.04)"/>
+    <ellipse rx="98.9" ry="61.5" transform="rotate(46.96)"/>
+    <ellipse rx="98.3" ry="69.7" transform="rotate(50.87)"/>
+    <ellipse rx="97.2" ry="75.8" transform="rotate(54.78)"/>
+    <ellipse rx="95.6" ry="78.8" transform="rotate(58.70)"/>
+    <ellipse rx="93.7" ry="78.2" transform="rotate(62.61)"/>
+    <ellipse rx="91.5" ry="74.1" transform="rotate(66.52)"/>
+    <ellipse rx="89.4" ry="67.1" transform="rotate(70.43)"/>
+    <ellipse rx="87.3" ry="58.5" transform="rotate(74.35)"/>
+    <ellipse rx="85.5" ry="49.6" transform="rotate(78.26)"/>
+    <ellipse rx="84.2" ry="42.0" transform="rotate(82.17)"/>
+    <ellipse rx="83.3" ry="36.8" transform="rotate(86.09)"/>
+    <ellipse rx="83.0" ry="35.0" transform="rotate(90.00)"/>
+    <ellipse rx="83.3" ry="36.8" transform="rotate(93.91)"/>
+    <ellipse rx="84.2" ry="42.0" transform="rotate(97.83)"/>
+    <ellipse rx="85.5" ry="49.6" transform="rotate(101.74)"/>
+    <ellipse rx="87.3" ry="58.5" transform="rotate(105.65)"/>
+    <ellipse rx="89.4" ry="67.1" transform="rotate(109.57)"/>
+    <ellipse rx="91.5" ry="74.1" transform="rotate(113.48)"/>
+    <ellipse rx="93.7" ry="78.2" transform="rotate(117.39)"/>
+    <ellipse rx="95.6" ry="78.8" transform="rotate(121.30)"/>
+    <ellipse rx="97.2" ry="75.8" transform="rotate(125.22)"/>
+    <ellipse rx="98.3" ry="69.7" transform="rotate(129.13)"/>
+    <ellipse rx="98.9" ry="61.5" transform="rotate(133.04)"/>
+    <ellipse rx="98.9" ry="52.5" transform="rotate(136.96)"/>
+    <ellipse rx="98.3" ry="44.3" transform="rotate(140.87)"/>
+    <ellipse rx="97.2" ry="38.2" transform="rotate(144.78)"/>
+    <ellipse rx="95.6" ry="35.2" transform="rotate(148.70)"/>
+    <ellipse rx="93.7" ry="35.8" transform="rotate(152.61)"/>
+    <ellipse rx="91.5" ry="39.9" transform="rotate(156.52)"/>
+    <ellipse rx="89.4" ry="46.9" transform="rotate(160.43)"/>
+    <ellipse rx="87.3" ry="55.5" transform="rotate(164.35)"/>
+    <ellipse rx="85.5" ry="64.4" transform="rotate(168.26)"/>
+    <ellipse rx="84.2" ry="72.0" transform="rotate(172.17)"/>
+    <ellipse rx="83.3" ry="77.2" transform="rotate(176.09)"/>
+    </g>
+    <rect x="-64" y="-38" width="128" height="76" rx="38" fill="#f2f6ff" stroke="url(#spectrum)"/>
+    <path d="M-42 -2.5v5 M-35 -6.5v13 M-28 -13v26 M-21 -7v14 M-14 -27v54 M-7 -19v38 M0 -10.5v21 M7 -31v62 M14 -19v38 M21 -7v14 M28 -13v26 M35 -6.5v13 M42 -2.5v5" stroke="url(#spectrum)" stroke-linecap="round" stroke-width="4.2"/>
+  </g>
+  <g stroke="#84a0cd" fill="url(#surface)" stroke-width="2.4">
+    <rect x="493" y="120" width="162" height="105" rx="10"/>
+    <path d="M478 225H670Q669 237 654 237H494Q479 237 478 225Z"/>
+    <rect x="1023" y="97" width="85" height="158" rx="17"/>
+  </g>
+  <g fill="#0d1b3d">
+    <rect x="541" y="132" width="66" height="19" rx="10"/>
+    <rect x="1050" y="105" width="31" height="7" rx="3.5"/>
+    <rect x="1050" y="244" width="31" height="3" rx="1.5"/>
+  </g>
+  <circle cx="552" cy="141.5" r="4" fill="#56eeea"/>
+  <path d="M563 141.5h32" stroke="#f2f6ff" stroke-linecap="round" stroke-width="3"/>
+  <g stroke="url(#spectrum)" stroke-linecap="round" stroke-width="4" fill="none">
+    <path transform="translate(574 185)" d="M-48 -2v4 M-40 -5v10 M-32 -3.5v7 M-24 -9v18 M-16 -17v34 M-8 -6v12 M0 -11.5v23 M8 -4.5v9 M16 -14v28 M24 -8.5v17 M32 -5v10 M40 -3v6 M48 -2v4"/>
+    <path transform="translate(1065 174)" d="M-24 -4v8 M-18 -8.5v17 M-12 -4.5v9 M-6 -14v28 M0 -22v44 M6 -6.5v13 M12 -12.5v25 M18 -5v10 M24 -3v6"/>
+  </g>
+</g>
+</svg>
