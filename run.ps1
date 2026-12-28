@@ -27,7 +27,7 @@ if ($env:JARVIS_VOICE_PROFILE -eq "streaming") {
   if (($env:JARVIS_ALLOW_CLOUD_TTS -ne "1" -or !$env:JARVIS_STREAMING_TTS) -and (Test-Path (Join-Path $root "runtime/melo.enabled"))) {
     $env:JARVIS_STREAMING_TTS = "melo"
   }
-  $env:JARVIS_MODEL = if ($env:JARVIS_STREAMING_MODEL) { $env:JARVIS_STREAMING_MODEL } else { "deepseek-v4-flash" }
+  $env:JARVIS_MODEL = if ($env:JARVIS_STREAMING_MODEL) { $env:JARVIS_STREAMING_MODEL } else { "deepseek-flash" }
 }
 if ($env:JARVIS_MODEL) { $env:MINIMIND_JARVIS_BRIDGE_MODEL = $env:JARVIS_MODEL }
 if (-not $env:MINIMIND_BACKEND_HTTP_BASE) { $env:MINIMIND_BACKEND_HTTP_BASE = "http://127.0.0.1:8111" }

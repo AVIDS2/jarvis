@@ -47,6 +47,19 @@ class Grants(unittest.TestCase):
             self.store.edit(self.key,dict(type='forget',id=n['id']))
             self.assertFalse(self.store.state(self.key)['notes'])
 
+    def test_mirror(self):
+        fact=dict(id='m'+'7'*32,text='喝茶')
+        def sync(key):
+            return self.store.manage(dict(op='sync',key=key,facts=[fact]))['notes']
+        with self.assertRaises(ValueError): sync(self.other)
+        self.assertEqual(sync(self.key)[0]['source'],'mem0')
+        self.assertEqual(len(sync(self.key)),1)
+        self.assertFalse(self.store.state(self.other)['notes'])
+        self.store.edit(self.key,dict(type='forget',id=fact['id']))
+        self.assertEqual(sync(self.key),[])
+        self.store.manage(dict(op='revoke',key=self.key))
+        self.assertEqual(self.store.db.execute('SELECT COUNT(*) FROM mirrors').fetchone()[0],0)
+
     def test_rate(self):
         with patch('standby.time.time',return_value=60):
             for _ in range(LIMIT):

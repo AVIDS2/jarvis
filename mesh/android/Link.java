@@ -28,8 +28,8 @@ public class Link extends Service {
             new ArrayBlockingQueue<>(128),new ThreadPoolExecutor.DiscardPolicy());
     private volatile AudioTrack track;
     private volatile long generation;
-    private volatile float gain=1f;
-    void volume(float value){gain=Math.min(1f,Math.max(0f,value));if(track!=null)track.setVolume(gain);}
+    volatile float gain=1f;
+    void volume(float value){gain=Math.min(1f,Math.max(0f,value));if(track!=null)track.setVolume(gain);Home h=screen;if(h!=null)h.local.volume(gain);}
     private int lastRate;
     private String lastAlert="";
     private ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
@@ -99,9 +99,10 @@ public class Link extends Service {
     }
     private volatile JSONObject pc,cloud;
     private volatile Socket standby;
-    private volatile boolean readAloud;
+
     private volatile Thread secondary;
     private final BlockingQueue<String> outbox=new ArrayBlockingQueue<>(32);
+    boolean cloudReady(){return cloud!=null;}
     boolean available(){return cloud!=null||connected();}
     boolean remoteVoice(){return !prefs.contains("backup")||(pc!=null&&pc.optBoolean("desktopVoice"));}
     synchronized void startCloud(){
@@ -113,29 +114,30 @@ public class Link extends Service {
         try{
             String type=new JSONObject(raw).getString("type");
             if("interrupt".equals(type)){
-                readAloud=false;
+
                 silence();
-                if(screen!=null)screen.local.stop();
-                if(cloud!=null)cloudSend(raw,false);
+                Home h=screen;if(h==null||!h.local.cancel()){
+                    if(cloud!=null)cloudSend(raw);
+                }
                 offer(raw);return;
             }
             if("logout".equals(type)&&prefs.contains("backup")){
                 if(pc!=null)offer(raw);
-                else if(cloud!=null)cloudSend(raw,false);
+                else if(cloud!=null)cloudSend(raw);
                 else display("{\"type\":\"error\",\"text\":\"随身服务未连接，请稍后解除配对\"}");
                 return;
             }
             if(prefs.contains("backup")&&!"sample".equals(type)){
-                cloudSend(raw,false);return;
+                cloudSend(raw);return;
             }
             offer(raw);
         }catch(JSONException ignored){}
     }
-    void cloudSend(String raw,boolean aloud){
+    void cloudSend(String raw){
         if(cloud==null||!outbox.offer(raw)){
             display("{\"type\":\"error\",\"text\":\"随身服务正在重连，请稍后再试\"}");return;
         }
-        if(aloud)readAloud=true;
+
     }
     synchronized void render(){
         if(!running||!prefs.contains("token"))return;
@@ -145,6 +147,7 @@ public class Link extends Service {
             JSONObject s=primary==null?new JSONObject("{\"type\":\"state\",\"environment\":{},\"tasks\":[],\"notes\":[],\"alerts\":[],\"devices\":[]}"):new JSONObject(primary.toString());
             if(prefs.contains("backup")){
                 JSONObject env=s.getJSONObject("environment");
+                s.put("pcSpeech",prefs.getBoolean("pcSpeech",false)&&remoteVoice());
                 s.put("portable",true).put("cloud",backup!=null).put("desktop",primary!=null);
                 env.put("shared",backup!=null&&backup.optBoolean("shared"));
                 JSONArray devices=new JSONArray();
@@ -165,6 +168,7 @@ public class Link extends Service {
         }catch(JSONException ignored){}
     }
     void revoked(){
+        Home active=screen;if(active!=null)active.local.stop();
         prefs.edit().clear().commit();
         display("{\"type\":\"revoked\"}");stopSelf();
     }
@@ -190,7 +194,7 @@ public class Link extends Service {
                     }catch(InterruptedException ignored){}finally{try{s.close();}catch(Exception ignored){}}
                 });
                 tx.start();
-                StringBuilder answer=new StringBuilder();
+
                 try{
                     String line;
                     while(running&&(line=r.readLine())!=null){
@@ -198,13 +202,13 @@ public class Link extends Service {
                         switch(e.getString("type")){
                             case "revoked":revoked();return;
                             case "cloud":cloud=e;delay=1;render();continue;
-                            case "assistant.started":answer.setLength(0);break;
-                            case "assistant.delta":answer.append(e.optString("text"));break;
-                            case "assistant.completed":
-                                Home h=screen;String result=answer.toString();
-                                if(readAloud&&h!=null&&visible)h.runOnUiThread(()->h.local.speak(result,gain));
-                                readAloud=false;break;
-                            case "error":case "assistant.interrupted":readAloud=false;break;
+                            case "assistant.delta":case "assistant.completed":
+                                Home current=screen;
+                                if(current!=null&&visible)current.local.receive(e);
+                                break;
+                            case "error":
+                                Home h=screen;if(h!=null)h.local.cancel(false);
+                                break;
                         }
                         display(line);
                     }
@@ -212,8 +216,9 @@ public class Link extends Service {
             }catch(Exception ignored){}
             finally{
                 boolean hadCloud=cloud!=null;
-                standby=null;cloud=null;readAloud=false;
+                standby=null;cloud=null;
                 if(hadCloud&&running&&prefs.contains("backup")){
+                    Home h=screen;if(h!=null)h.local.stop();
                     display("{\"type\":\"error\",\"text\":\"随身连接已断开，正在重连\"}");render();
                 }
             }

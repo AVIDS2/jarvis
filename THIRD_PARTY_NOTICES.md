@@ -40,3 +40,7 @@ browser cookies, music credentials, or local Pi session data.
 The separate Resources archive contains the modified Apache-2.0 Whispera desktop and voice sources with the Apache license and NOTICE. Silero VAD includes its MIT license. The visualizer in distribution/scene.js is original Jarvis code. The personal study character engine is excluded.
 
 The installer downloads [MeloTTS](https://github.com/myshell-ai/MeloTTS) (MIT), [SenseVoice](https://github.com/FunAudioLLM/SenseVoice) under its own model terms and the bilingual ASR model via [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [BGE small zh](https://huggingface.co/BAAI/bge-small-zh-v1.5) (MIT), FastEmbed, Qdrant, Electron and other dependencies. Each retains its own license. These model archives, personal data and dependency trees are not embedded in the launcher.
+
+### Android voice runtime
+
+The 64-bit Android build uses [Sherpa ONNX](https://github.com/k2-fsa/sherpa-onnx) 1.12.23, [Kotlin](https://github.com/JetBrains/kotlin) 2.1.21 and the bzip2 reader from [Apache Ant](https://ant.apache.org/) 1.10.15 under Apache-2.0. See [license](mesh/android/ZXING-LICENSE.txt). ONNX Runtime is distributed under the [MIT license](mesh/android/ORT-LICENSE.txt). The public APK fetches Chinese Zipformer and AISHELL-3 VITS models directly from [upstream](https://github.com/k2-fsa/sherpa-onnx/releases) on request. Review model and dataset terms for your application.

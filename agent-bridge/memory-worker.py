@@ -19,7 +19,7 @@ from mem0 import Memory
 
 memory = Memory.from_config({
     "llm": {"provider": "openai", "config": {
-        "model": "deepseek-v4-flash", "api_key": os.environ["DEEPSEEK_API_KEY"],
+        "model": "deepseek-flash", "api_key": os.environ["DEEPSEEK_API_KEY"],
         "openai_base_url": "https://api.deepseek.com", "temperature": 0.1,
     }},
     "embedder": {"provider": "fastembed", "config": {"model": "BAAI/bge-small-zh-v1.5"}},
@@ -34,6 +34,16 @@ memory = Memory.from_config({
     )
 })
 lock = threading.Lock()
+mirror = None
+if data.parent.resolve() == (root / "runtime").resolve() or os.getenv("JARVIS_MOBILE_SYNC") == "1":
+    sys.path.insert(0, str(root / "mesh"))
+    import continuity
+    from memory_sync import Mirror
+    def grants():
+        path=continuity.STATE / "mobile-grants.json"
+        return json.loads(path.read_text()) if path.exists() else {}
+    mirror=Mirror(memory,data,grants,continuity.manage)
+    sync_thread=threading.Thread(target=mirror.run,daemon=True)
 
 
 def reply(**fields):
@@ -47,11 +57,15 @@ def handle(req):
         if req["op"] == "search":
             # No embedding inference is needed for a brand-new user. Query the
             # same scoped store so deletion and writes take effect immediately.
-            if not memory.get_all(user_id=user, limit=1)["results"]:
-                reply(id=req["id"], results=[])
-                return
-            result = memory.search(req["text"], user_id=user, limit=5, threshold=0.54, rerank=False)
-            rows = [{"memory": v["memory"]} for v in result["results"]]
+            matches=[]
+            if user.startswith("mobile_"):
+                raise ValueError("reserved namespace")
+            for owner in [user]+(mirror.owners(user) if mirror else []):
+                if memory.get_all(user_id=owner, limit=1)["results"]:
+                    matches.extend(memory.search(req["text"], user_id=owner, limit=5,
+                                                 threshold=0.54, rerank=False)["results"])
+            matches.sort(key=lambda v:v.get("score",0),reverse=True)
+            rows=[{"memory": fact} for fact in list(dict.fromkeys(r["memory"] for r in matches))[:5]]
         elif req["op"] == "add":
             result = memory.add([{"role": "user", "content": req["text"]}],
                                 user_id=user, metadata={"session_id": req["session"]})
@@ -66,11 +80,15 @@ def handle(req):
 # Slow model-backed updates never queue ahead of interactive lookups.
 with ThreadPoolExecutor(1) as writer, ThreadPoolExecutor(1) as reader:
     memory.search("就绪", user_id="__startup__", limit=1, rerank=False)
+    if mirror: sync_thread.start()
     reply(ready=True)
     for line in sys.stdin:
         request = json.loads(line)
         (writer if request["op"] == "add" else reader).submit(handle, request)
 
+if mirror:
+    mirror.stop.set()
+    sync_thread.join()
 memory.close()
 memory.vector_store.client.close()
 if hasattr(memory, "_telemetry_vector_store"):

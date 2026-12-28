@@ -72,10 +72,10 @@ if (useStreamingProfile) {
   if (existsSync(resolve(ROOT, "runtime/melo.enabled"))) process.env.JARVIS_STREAMING_TTS ||= "melo";
 }
 const savedChoice = desktopChoice();
-const requestedModel = savedChoice?.model || (useStreamingProfile ? (process.env.JARVIS_STREAMING_MODEL || "deepseek-v4-flash")
+const requestedModel = savedChoice?.model || (useStreamingProfile ? (process.env.JARVIS_STREAMING_MODEL || "deepseek-flash")
   : process.env.JARVIS_MODEL?.trim() || "mimo-v2.6-flash");
 const provider = savedChoice?.provider || (requestedModel.startsWith("deepseek-") ? "deepseek" : "xiaomi");
-const MODEL_ID = savedChoice?.model || (({ "mimo-v2.5": "mimo-v2.6-flash", "mimo-v2.5-pro": "mimo-v2.6-pro" })[requestedModel] ?? requestedModel);
+const MODEL_ID = savedChoice?.model || (({ "deepseek-v4-flash": "deepseek-flash", "mimo-v2.5": "mimo-v2.6-flash", "mimo-v2.5-pro": "mimo-v2.6-pro" })[requestedModel] ?? requestedModel);
 const VOICE_RUNTIME_HTTP_BASE = (process.env.MINIMIND_BACKEND_HTTP_BASE || "http://127.0.0.1:8111").replace(/\/$/, "");
 const ASSISTANT_NAME = (process.env.JARVIS_ASSISTANT_NAME || "未命名角色").trim() || "未命名角色";
 const localEnabled = process.env.JARVIS_MEMORY_DISABLED !== "1" && Boolean(process.env.DEEPSEEK_API_KEY) &&
@@ -366,7 +366,7 @@ async function neteaseExtensionStatus() {
 
 async function extensionCatalog() {
   const definitions = [
-    ["jarvis_mesh", "跨端智能体", "设备在线状态、演示页核验和合成数据任务。发布须在管理端确认。", ["mesh_agent"], existsSync(resolve(ROOT,"../mesh/island.py")) && process.env.JARVIS_MESH_DISABLED !== "1"],
+    ["jarvis_mesh", "跨端智能体", "设备在线状态、演示页核验和合成数据任务。发布须在管理端确认。", ["mesh_agent"], (existsSync(resolve(ROOT,"mesh/island.py"))||existsSync(resolve(ROOT,"../mesh/island.py"))) && process.env.JARVIS_MESH_DISABLED !== "1"],
     ["jarvis_voice_control", "语音与待机", "云端 TTS、音色配置和唤醒词待机控制。", process.env.JARVIS_STREAMING_TTS === "melo" ? ["set_assistant_standby"] : ["set_tts_voice", "set_assistant_standby"], true],
     ["jarvis_character_control", "角色状态", "把 Agent 的表达状态同步给原生交互形象。", ["show_assistant_expression"], true],
     ["jarvis_subagents", "后台子代理", "按 Pi 扩展生命周期派发可追踪的后台任务。", ["delegate_task", "cancel_task", "retry_task", "cleanup_task_history"], true],

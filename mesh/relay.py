@@ -55,6 +55,10 @@ fi
         cmd+="systemctl daemon-reload; systemctl enable --now jarvis-mobile.socket; systemctl is-active jarvis-mobile.socket"
     sp.run(args+[cmd],check=True,timeout=40)
 
+# A client-side keepalive cannot release a reverse listener after the PC loses power.
+# The remote command belongs to this one non-multiplexed SSH session.
+LEASE = "bash -c 'while read -r -t 28 beat && [[ $beat == live ]]; do :; done'"
+
 def supervise(stop,log):
     fails=0
     target=host()
@@ -63,10 +67,17 @@ def supervise(stop,log):
             routes=physical_sources(target)
             if not routes: raise OSError("No physical route")
             source=routes[fails%len(routes)]
-            cmd=vps_args(source)+["-N","-R","127.0.0.1:28444:127.0.0.1:19445",target]
-            with sp.Popen(cmd,stdin=sp.DEVNULL,stderr=log,creationflags=getattr(sp,"CREATE_NO_WINDOW",0)) as p:
-                while p.poll() is None and not stop.wait(2): pass
-                if p.poll() is None: p.terminate()
+            cmd=vps_args(source)+["-R","127.0.0.1:28444:127.0.0.1:19445",target,LEASE]
+            with sp.Popen(cmd,stdin=sp.PIPE,stdout=sp.DEVNULL,stderr=log,
+                          creationflags=getattr(sp,"CREATE_NO_WINDOW",0)) as p:
+                try:
+                    while p.poll() is None:
+                        p.stdin.write(b"live\n")
+                        p.stdin.flush()
+                        if stop.wait(6): break
+                        if p.poll() is None: fails=0
+                finally:
+                    if p.poll() is None: p.terminate()
         except (OSError,ValueError,sp.SubprocessError): pass
         fails+=1
         stop.wait(min(16,2**min(4,fails)))

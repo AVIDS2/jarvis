@@ -219,7 +219,7 @@ def decide(hub,db,m,b):
     require(isinstance(steps,list) and len(steps)<=6 and all(isinstance(v,str) and v in TOOLS for v in steps))
     valid=allowed(m,f,steps)
     log(m,"planner","replan" if m["phase"]=="recover" else "plan",tools=steps,
-        approved=valid,facts=f,model="deepseek-v4-flash",error=b.get("error","")[:60])
+        approved=valid,facts=f,model="deepseek-flash",error=b.get("error","")[:60])
     if not valid:
         log(m,"hub","rejected",reason="permission_or_precondition")
         if m["phase"]!="recover":

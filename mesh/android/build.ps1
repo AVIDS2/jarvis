@@ -1,4 +1,4 @@
-param([string]$Renderer="$PSScriptRoot\..\..\..\whispera\electron-app\renderer-react\dist",[string]$Sdk="$env:LOCALAPPDATA\Android\Sdk",[string]$Out="$PSScriptRoot\build")
+param([switch]$PreloadVoice,[string]$Renderer="$PSScriptRoot\..\..\..\whispera\electron-app\renderer-react\dist",[string]$Sdk="$env:LOCALAPPDATA\Android\Sdk",[string]$Out="$PSScriptRoot\build")
 $ErrorActionPreference='Stop'
 $bt=Join-Path $Sdk 'build-tools\35.0.0'
 $android=Join-Path $Sdk 'platforms\android-35\android.jar'
@@ -17,6 +17,7 @@ if (!(Test-Path "$Renderer\index.html")){throw "Build the paired React renderer 
 $Renderer=(Resolve-Path $Renderer).Path
 Push-Location $PSScriptRoot
 try {
+ . "$PSScriptRoot\speech.ps1"
  if (!(Test-Path $sign)){
   if (!(Test-Path $pass)){
   $env:JARVIS_SIGN=[guid]::NewGuid().ToString('N')
@@ -27,11 +28,11 @@ try {
  }
  $env:JARVIS_SIGN=[System.Net.NetworkCredential]::new('',(Import-Clixml $pass)).Password
  Invoke-BuildStep "$bt\aapt.exe" package -f -M AndroidManifest.xml -S res -A $Renderer -I $android -F "$Out\base.apk"
- Invoke-BuildStep "$jdk\javac.exe" -encoding UTF-8 -source 8 -target 8 -classpath "$android;$Out\core.jar" -d "$Out\classes" Home.java Link.java Boot.java LocalSpeech.java
+ Invoke-BuildStep "$jdk\javac.exe" -encoding UTF-8 -source 8 -target 8 -classpath "$android;$Out\core.jar;$Out\classes.jar;$Out\bzip.jar;$cache\kotlin.jar" -d "$Out\classes" Home.java Link.java Boot.java LocalSpeech.java VoiceModels.java TurnGate.java
  Invoke-BuildStep "$jdk\jar.exe" cf "$Out\code.jar" -C "$Out\classes" .
- Invoke-BuildStep "$bt\d8.bat" --min-api 26 --lib $android --output "$Out\dex" "$Out\code.jar" "$Out\core.jar"
+ Invoke-BuildStep "$Sdk\build-tools\36.1.0\d8.bat" --min-api 26 --lib $android --output "$Out\dex" "$Out\code.jar" "$Out\core.jar" "$Out\classes.jar" "$Out\bzip.jar" "$cache\kotlin.jar"
  Push-Location "$Out\dex"
- try { Invoke-BuildStep "$bt\aapt.exe" add "$Out\base.apk" classes.dex } finally {Pop-Location}
+ try { Invoke-BuildStep "$bt\aapt.exe" add "$Out\base.apk" classes.dex @libs } finally {Pop-Location}
  Invoke-BuildStep "$bt\zipalign.exe" -f 4 "$Out\base.apk" "$Out\aligned.apk"
  $apk="$Out\Jarvis-0.5.0-Android.apk"
  Invoke-BuildStep "$bt\apksigner.bat" sign --ks $sign --ks-pass env:JARVIS_SIGN --out $apk "$Out\aligned.apk"

@@ -54,12 +54,12 @@ def update(key,value):
         tmp.write_text(json.dumps(d),encoding='ascii')
         tmp.replace(GRANTS)
 
-def invite(voice=False,share=False,session='',portable=False):
+def invite(voice=False,share=False,session='',portable=False,mem0=False):
     if not re.fullmatch(r'jarvis-[a-zA-Z0-9_.-]{1,85}',session): session='jarvis-mobile-'+secrets.token_hex(8)
     code=secrets.token_urlsafe(32)
     with lock:
         invitations.clear()
-        invitations[code]=(time.monotonic()+300,voice,share,session,portable)
+        invitations[code]=(time.monotonic()+300,voice,share,session,portable,mem0 and share and portable)
     return ('J5|' if portable else 'J4|')+host().split('@')[-1]+'|'+pin+'|'+code
 
 def pair(code,extra=None):
@@ -74,7 +74,7 @@ def pair(code,extra=None):
         continuity.manage('allow',cloud,voice=v[1],share=v[2])
         try:
             update(digest(token.encode()),dict(id='Android · '+secrets.token_hex(3),voice=v[1],
-                session=v[3],cloud=cloud,share=v[2]))
+                session=v[3],cloud=cloud,share=v[2],mem0=v[5]))
             extra.update(backup=secondary,backupPin=continuity.fingerprint())
         except Exception:
             continuity.manage('revoke',cloud)
@@ -146,7 +146,7 @@ class Page(BaseHTTPRequestHandler):
         data=parse_qs(self.rfile.read(n).decode())
         if data.get('csrf')!=[CSRF]: return self.send_error(403)
         if self.path=='/invite':
-            code=invite('voice' in data,'share' in data,data.get('session',[''])[0],'portable' in data and continuity.CERT.exists())
+            code=invite('voice' in data,'share' in data,data.get('session',[''])[0],'portable' in data and continuity.CERT.exists(),'mem0' in data)
             out=io.BytesIO()
             qrcode.make(code).save(out,format='PNG')
             return self.page('<h2>在手机上扫一扫</h2><img width="296" src="data:image/png;base64,'+
@@ -188,10 +188,11 @@ class Page(BaseHTTPRequestHandler):
         portable=('<label><input type=checkbox name=portable checked> 随身模式 · 电脑关机后仍能用（需 0.5 版）</label>'
           '<p>随身对话通过你的 VPS 调用所选模型。开启共享后，随身记忆和最近 8 轮随身对话保存在 VPS，相关内容会发送给所选厂商。电脑工具和 X3 任务需要对应设备在线。</p>') if continuity.CERT.exists() else ''
         phones=''.join('<form method=post action="/revoke">'+field+
-          '<input type=hidden name=key value="'+key+'">'+html.escape(d['id'])+(' · 语音与工具' if d['voice'] else ' · 任务')+
+          '<input type=hidden name=key value="'+key+'">'+html.escape(d['id'])+(' · mem0' if d.get('mem0') else '')+(' · 语音与工具' if d['voice'] else ' · 任务')+
           (' <button formaction=/notes>随身记忆</button>' if d.get('cloud') and d.get('share') else '')+' <button>撤销</button></form>' for key,d in grants().items() if not d.get('retired'))
         self.page('<h1>设备中心</h1>'+devices+'<hr><h2>连接 Android</h2><form method=post action="/invite">'+field+portable+
           '<label><input type=checkbox name=share> 允许读写共享记忆与提醒</label>'+
+          ('<label><input type=checkbox name=mem0> 双向同步 mem0（需同时开启随身模式和共享）。将电脑最近 24 条长期记忆同步到 VPS 和所选模型，并把手机笔记导入电脑。撤销时移除同步副本。</label>' if continuity.CERT.exists() else '')+
           '<label><input type=checkbox name=voice> 允许语音、文字和电脑智能体工具</label>'+share_session+
           '<p>只给自己的手机开启语音。授权后可以调用桌面工具，文本和相关记忆会发送给模型服务商。</p>'+
           '<button>生成配对二维码</button></form><form method=post action="/close">'+field+'<button>取消未使用的二维码</button></form>'+

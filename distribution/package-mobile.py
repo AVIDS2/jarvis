@@ -7,13 +7,18 @@ import zipfile
 root = Path(__file__).resolve().parents[1]
 out = Path(sys.argv[1]).resolve()
 apk = Path(sys.argv[2]).resolve()
-prefix = 'Jarvis-0.4.0'
+prefix = 'Jarvis-0.5.0'
 resources = out / (prefix+'-Resources.zip')
 exe = out / (prefix+'-Windows-x64.exe')
 mesh = out / (prefix+'-Mesh.zip')
 phone = out / (prefix+'-Android.apk')
 dist = root.parent/'whispera/electron-app/renderer-react/dist'
 with zipfile.ZipFile(apk) as z:
+    if any(n.endswith(('.tar.bz2','.onnx','.p12','.pem','.profile')) for n in z.namelist()):
+        raise ValueError("Unexpected private asset")
+    for abi in ('arm64-v8a','x86_64'):
+        for lib in ('libonnxruntime.so','libsherpa-onnx-jni.so'):
+            if not z.getinfo('lib/'+abi+'/'+lib).file_size: raise ValueError("Missing speech runtime")
     if z.testzip() or 'classes.dex' not in z.namelist():
         raise ValueError("Invalid APK")
     expected = {'assets/'+p.relative_to(dist).as_posix():p for p in dist.rglob('*') if p.is_file()}
@@ -26,10 +31,12 @@ with zipfile.ZipFile(apk) as z:
         raise ValueError("Unexpected visualizer")
 with zipfile.ZipFile(resources) as src, zipfile.ZipFile(mesh,'w',zipfile.ZIP_DEFLATED) as z:
     for name in src.namelist():
-        if name.startswith('jarvis/mesh/') or name in ('jarvis/setup-mobile.ps1','jarvis/start-mobile.cmd','jarvis/LICENSE','jarvis/THIRD_PARTY_NOTICES.md'):
+        if name.startswith('jarvis/mesh/') or name in ('jarvis/auto-mobile.ps1','jarvis/agent-bridge/model-hub.mjs','jarvis/agent-bridge/portable-tools.mjs','jarvis/setup-mobile.ps1','jarvis/start-mobile.cmd','jarvis/LICENSE','jarvis/THIRD_PARTY_NOTICES.md'):
             z.writestr(name,src.read(name))
 with zipfile.ZipFile(mesh) as z:
-    if z.testzip() or 'jarvis/mesh/android/Home.java' not in z.namelist():
+    if z.testzip() or not all('jarvis/'+f in z.namelist() for f in (
+            'mesh/android/Home.java','mesh/android/VoiceModels.java','mesh/memory_sync.py',
+            'agent-bridge/model-hub.mjs','agent-bridge/portable-tools.mjs','auto-mobile.ps1')):
         raise ValueError("Incomplete mesh source")
 phone.write_bytes(apk.read_bytes())
 (out/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n'

@@ -12,7 +12,7 @@ here = Path(__file__).resolve().parent
 root = here.parent
 out = Path(sys.argv[1]).resolve()
 out.mkdir(parents=True,exist_ok=True)
-prefix = "Jarvis-0.4.0"
+prefix = "Jarvis-0.5.0"
 archive = out / (prefix + "-Resources.zip")
 exe = out / (prefix + "-Windows-x64.exe")
 for repo in (root, root.parent / "whispera"):

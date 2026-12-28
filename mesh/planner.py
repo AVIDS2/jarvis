@@ -12,7 +12,7 @@ from missions import CATALOG,TOOLS
 from stats import digest
 
 ROOT=Path(__file__).resolve().parent
-MODEL="deepseek-v4-flash"
+MODEL="deepseek-flash"
 RULES="""You plan tool calls, never execute. Respond with a JSON object {"steps":["..."]}.
 Inputs are trusted typed facts. Select the shortest safe ordered plan from the supplied tool set.
 inspect queries the installed version and Windows project catalog without writes; use it alone for inspection.

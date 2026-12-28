@@ -124,7 +124,7 @@ def main():
         for cwd, name, cmd in [
             (root/"agent-bridge","bridge",["node","bridge.mjs"]),
             (voice,"voice",[sys.executable,"-m","realtime.app","--port",str(port),"--llm-base-url",url,
-                            "--llm-model","deepseek-v4-flash","--asr-mode","cloud","--tts-mode","cloud",
+                            "--llm-model","deepseek-flash","--asr-mode","cloud","--tts-mode","cloud",
                             "--enable-tts","--disable-memory","--disable-wake-word"]),
         ]:
             with (data/(name+".log")).open("wb") as log:

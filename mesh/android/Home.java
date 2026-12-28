@@ -86,7 +86,7 @@ public class Home extends Activity {
     void event(String data){
         runOnUiThread(()->{
             if(isDestroyed())return;
-            if(data.startsWith("{\"type\":\"offline\"")||data.startsWith("{\"type\":\"revoked\""))stopMic();
+            if(data.startsWith("{\"type\":\"offline\"")||data.startsWith("{\"type\":\"revoked\"")){local.stop();stopMic();}
             web.evaluateJavascript("window.receive&&receive(JSON.parse("+JSONObject.quote(data)+"))",null);
         });
     }
@@ -159,7 +159,7 @@ public class Home extends Activity {
         if(checkSelfPermission("android.permission.RECORD_AUDIO")!=PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{"android.permission.RECORD_AUDIO"},2);return;
         }
-        if(local.listening||!Link.live.remoteVoice()){local.listen();return;}
+        if(local.listening||prefs.contains("backup")&&(!prefs.getBoolean("pcSpeech",false)||!Link.live.remoteVoice())){local.listen();return;}
         if(recorder!=null&&recorder.isAlive())return;
         recording=true;
         Link.live.offer("{\"type\":\"start\"}");
@@ -189,6 +189,7 @@ public class Home extends Activity {
                     case "scan":scanCamera();break;
                     case "pair":pair(arg);break;
                     case "mic":mic();break;
+                    case "pcSpeech":local.stop();stopMic();prefs.edit().putBoolean("pcSpeech","on".equals(arg)).apply();if(l!=null)l.render();break;
                     case "pause":local.stop();stopMic();prefs.edit().putBoolean("paused",true).commit();
                         stopService(new Intent(Home.this,Link.class));event("{\"type\":\"paused\"}");break;
                     case "retry":start();if(l!=null)l.disconnect();break;

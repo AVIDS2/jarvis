@@ -1,3 +1,4 @@
+import {toolsFor,executePortable} from "./portable-tools.mjs";
 import {getModel,getModels,getEnvApiKey,streamSimple} from "@earendil-works/pi-ai/compat";
 import {readFileSync,writeFileSync,renameSync,existsSync,unlinkSync,mkdirSync} from "node:fs";
 import {resolve,dirname} from "node:path";
@@ -6,9 +7,9 @@ import {createInterface} from "node:readline";
 import {spawnSync} from "node:child_process";
 
 const catalog = [
-  ["deepseek","DeepSeek","DEEPSEEK_API_KEY","deepseek-v4-flash"],
-  ["xiaomi","小米 MiMo","XIAOMI_API_KEY","mimo-v2.5"],
-  ["moonshotai-cn","Kimi · 国内","MOONSHOT_API_KEY","kimi-k2.5"],
+  ["deepseek","DeepSeek","DEEPSEEK_API_KEY","deepseek-flash"],
+  ["xiaomi","小米 MiMo","XIAOMI_API_KEY","mimo-v2.6-flash"],
+  ["moonshotai-cn","Kimi · 国内","MOONSHOT_API_KEY","kimi-k2.6"],
   ["minimax-cn","MiniMax · 国内","MINIMAX_CN_API_KEY","MiniMax-M2.7"],
   ["openai","OpenAI","OPENAI_API_KEY","gpt-4.1-mini"],
   ["anthropic","Claude","ANTHROPIC_API_KEY","claude-haiku-4-5"],
@@ -41,8 +42,13 @@ function protect(text,encode){
 }
 function read(scope){
   const path=location(scope);
-  if(existsSync(path))return JSON.parse(protect(readFileSync(path,"utf8"),false));
-  return {provider:"deepseek",model:"deepseek-v4-flash",keys:{}};
+  if(existsSync(path)){
+    const saved=JSON.parse(protect(readFileSync(path,"utf8"),false));
+    if(saved.provider==="deepseek"&&saved.model==="deepseek-v4-flash")saved.model="deepseek-flash";
+    if(saved.provider==="xiaomi"&&saved.model==="mimo-v2.5")saved.model="mimo-v2.6-flash";
+    return saved;
+  }
+  return {provider:"deepseek",model:"deepseek-flash",keys:{}};
 }
 function keyFor(profile,id){
   return profile.keys[id]||(service?(id==="deepseek"?defaultKey:""):getEnvApiKey(id))||"";
@@ -60,7 +66,7 @@ function describe(profile){
   return {provider:profile.provider,model:profile.model,providers:catalog.map(({env,...p})=>({
     ...p,configured:!!keyFor(profile,p.id),custom:!!profile.keys[p.id]}))};
 }
-async function stream(profile,messages,emit,signal,probe){
+async function stream(profile,messages,emit,signal,probe,context={}){
   const model=getModel(profile.provider,profile.model);
   const apiKey=keyFor(profile,profile.provider);
   if(!model||!apiKey)throw Error();
@@ -68,13 +74,28 @@ async function stream(profile,messages,emit,signal,probe){
   const history=messages.filter(m=>m.role!=="system").map(m=>m.role==="user"?
     {role:"user",content:m.content,timestamp:Date.now()}:
     {role:"assistant",content:[{type:"text",text:m.content}],timestamp:Date.now(),
-     api:model.api,provider:model.provider,model:model.id,stopReason:"stop"});
-  const result=streamSimple(model,{messages:history,systemPrompt:system||undefined},
-    {apiKey,signal,reasoning:"off",maxTokens:probe?32:512,maxRetries:0});
+     api:model.api,provider:model.provider,model:model.id,stopReason:"stop",
+     usage:{input:0,output:0,totalTokens:0,cacheRead:0,cacheWrite:0,
+       cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}});
   let answer="";
-  for await(const e of result){
-    if(e.type==="error")throw Error();
-    if(e.type==="text_delta"){answer+=e.delta;if(!probe)emit({delta:e.delta});}
+  for(let step=0;step<3;step++){
+    const tools=probe||step===2?undefined:toolsFor(context);
+    const result=streamSimple(model,{messages:history,systemPrompt:system||undefined,tools},
+      {apiKey,signal,reasoning:"off",maxTokens:probe?32:512,maxRetries:0});
+    for await(const e of result){
+      if(e.type==="error")throw Error();
+      if(e.type==="text_delta"){answer+=e.delta;if(!probe)emit({delta:e.delta});}
+    }
+    const message=await result.result();
+    const calls=message.content.filter(c=>c.type==="toolCall");
+    if(signal.aborted||calls.length>4)throw Error();
+    if(!calls.length)break;
+    if(!tools)throw Error();
+    if(!answer.trim()){
+      answer="我查一下。";
+      emit({delta:answer});
+    }
+    history.push(message,...calls.map(call=>executePortable(call,context)));
   }
   if(!answer.trim()||signal.aborted)throw Error();
   return answer;
@@ -82,14 +103,14 @@ async function stream(profile,messages,emit,signal,probe){
 async function run(scope,m,emit,signal){
   if(m.type==="purge"){if(existsSync(location(scope)))unlinkSync(location(scope));return {};}
   const profile=read(scope);
-  if(m.type==="chat")return {answer:await stream(profile,m.messages,emit,signal,false)};
+  if(m.type==="chat")return {answer:await stream(profile,m.messages,emit,signal,false,m)};
   if(m.type==="models")return describe(profile);
   const p=catalog.find(x=>x.id===m.provider);
   if(!p)throw Error();
   if(m.type==="remove"){
     delete profile.keys[p.id];
     if(profile.provider===p.id&&!keyFor(profile,p.id)){
-      profile.provider="deepseek";profile.model="deepseek-v4-flash";
+      profile.provider="deepseek";profile.model="deepseek-flash";
     }
   }else{
     if(!["test","apply"].includes(m.type)||!p.models.some(x=>x.id===m.model))throw Error();

@@ -61,10 +61,10 @@ fi
 if test -e "$unit"; then grep -qx 'Description=Jarvis continuity gateway' "$unit" || exit 22; fi
 cd "$d"
 temp=$(mktemp -d)
-trap 'rm -f "$temp/admin" "$temp/provider" "$temp/standby.py" "$temp/unit" "$temp/model-hub.mjs"; rmdir "$temp"' EXIT
+trap 'rm -f "$temp/admin" "$temp/provider" "$temp/standby.py" "$temp/unit" "$temp/model-hub.mjs" "$temp/portable-tools.mjs"; rmdir "$temp"' EXIT
 tar --no-same-owner -xf - -C "$temp"
 if test -e admin; then cmp -s admin "$temp/admin" || exit 23; fi
-if ! test -f sdk/node_modules/@earendil-works/pi-ai/package.json; then
+if ! test -x sdk/bin/node; then
   test "$(uname -m)" = x86_64
   mkdir -p sdk
   (cd sdk
@@ -74,12 +74,18 @@ if ! test -f sdk/node_modules/@earendil-works/pi-ai/package.json; then
    curl --fail -sS --max-time 15 https://nodejs.org/dist/v24.11.0/SHASUMS256.txt | awk -v name=$v.tar.xz '$2 == name {print $1," node.tar.xz"}' | sha256sum -c - >&2
    tar -xJf node.tar.xz --strip-components 1
    rm node.tar.xz
-   PATH=$PWD/bin:$PATH npm install --no-fund --no-audit --ignore-scripts --save-exact @earendil-works/pi-ai@0.84.2 >&2)
+  )
+fi
+if ! grep -Eq '"version": *"1[.]12[.]0"' sdk/node_modules/@earendil-works/pi-ai/package.json; then
+  (cd sdk
+   umask 022
+   PATH=$PWD/bin:$PATH npm install --no-fund --no-audit --ignore-scripts --save-exact @earendil-works/pi-ai@1.12.0 >&2)
 fi
 chmod 755 sdk
 install -m 600 "$temp/admin" admin
 install -m 600 "$temp/provider" provider
 install -m 644 "$temp/standby.py" standby.py
+install -m 644 "$temp/portable-tools.mjs" sdk/portable-tools.mjs
 install -m 644 "$temp/model-hub.mjs" sdk/model-hub.mjs
 install -m 644 "$temp/unit" "$unit"
 if ! test -s server.pem; then
@@ -94,7 +100,8 @@ sleep 1
 systemctl is-active --quiet jarvis-continuity.service
 openssl x509 -in server.pem -outform PEM
 """
-    files={'model-hub.mjs':(Path(__file__).resolve().parents[1]/'agent-bridge/model-hub.mjs').read_bytes(),
+    files={'portable-tools.mjs':(Path(__file__).resolve().parents[1]/'agent-bridge/portable-tools.mjs').read_bytes(),
+           'model-hub.mjs':(Path(__file__).resolve().parents[1]/'agent-bridge/model-hub.mjs').read_bytes(),
            'admin':ADMIN.read_bytes(),'provider':provider.encode(),'unit':UNIT.encode(),
            'standby.py':Path(__file__).with_name('standby.py').read_bytes()}
     data=subprocess.run(vps_args(physical_sources(target)[0])+[target,cmd],input=archive(files),
@@ -128,7 +135,7 @@ def dial():
 
 def manage(op,key,**data):
     with dial() as tls:
-        tls.sendall(json.dumps(dict(admin=ADMIN.read_text().strip(),op=op,key=key,**data)).encode()+b'\n')
+        tls.sendall(json.dumps(dict(admin=ADMIN.read_text().strip(),op=op,key=key,**data),ensure_ascii=False).encode()+b'\n')
         line=tls.makefile('rb').readline(131072)
         if line and json.loads(line).get('type')=='revoked': raise PermissionError()
         if not line or (result:=json.loads(line)).get('type') not in ('ok','cloud'):
