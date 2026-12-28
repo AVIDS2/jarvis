@@ -28,7 +28,7 @@ try {
  }
  $env:JARVIS_SIGN=[System.Net.NetworkCredential]::new('',(Import-Clixml $pass)).Password
  Invoke-BuildStep "$bt\aapt.exe" package -f -M AndroidManifest.xml -S res -A $Renderer -I $android -F "$Out\base.apk"
- Invoke-BuildStep "$jdk\javac.exe" -encoding UTF-8 -source 8 -target 8 -classpath "$android;$Out\core.jar;$Out\classes.jar;$Out\bzip.jar;$cache\kotlin.jar" -d "$Out\classes" Home.java Link.java Boot.java LocalSpeech.java VoiceModels.java TurnGate.java
+ Invoke-BuildStep "$jdk\javac.exe" -encoding UTF-8 -source 8 -target 8 -classpath "$android;$Out\core.jar;$Out\classes.jar;$Out\bzip.jar;$cache\kotlin.jar" -d "$Out\classes" Home.java Link.java Boot.java LocalSpeech.java VoiceModels.java TurnGate.java EchoMatcher.java
  Invoke-BuildStep "$jdk\jar.exe" cf "$Out\code.jar" -C "$Out\classes" .
  Invoke-BuildStep "$Sdk\build-tools\36.1.0\d8.bat" --min-api 26 --lib $android --output "$Out\dex" "$Out\code.jar" "$Out\core.jar" "$Out\classes.jar" "$Out\bzip.jar" "$cache\kotlin.jar"
  Push-Location "$Out\dex"

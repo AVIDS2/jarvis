@@ -85,7 +85,7 @@ final class LocalSpeech {
                 while(asr.isReady(stream))asr.decode(stream);
                 if(!end&&++count%4!=0)continue;
                 String text=asr.getResult(stream).getText().trim();
-                if(speech&&gate.accept(text,reference,end)){
+                if(speech&&(gate.accept(text,reference,end)||end&&!partial.isEmpty()&&!text.isEmpty())){
                     deliver(id,text,end,!text.equals(partial));
                     partial=text;
                 }else if(end&&!partial.isEmpty())home.event("{\"type\":\"asr.discard\"}");
@@ -135,25 +135,8 @@ final class LocalSpeech {
     private synchronized void finished(int g){
         if(g==generation){pending="";home.event("{\"type\":\"audio.done\"}");}
     }
-    private final float[] history=new float[9600];
-    private int cursor;
-    private synchronized void remember(float[] samples,int offset,int n,int hz){
-        for(double i=0;i<n;i+=hz/16000.0){history[cursor]=samples[offset+(int)i];cursor=(cursor+1)%history.length;}
-    }
-    // Compare against the recent speaker signal, including variable audio path delay.
-    synchronized boolean correlated(float[] pcm){
-        double energy=0;for(int i=0;i<320;i+=8)energy+=pcm[i]*pcm[i];
-        if(energy<.0004)return false;
-        for(int lag=320;lag<=history.length;lag+=2){
-            double dot=0,ref=0;
-            for(int i=0;i<320;i+=8){
-                float v=history[(cursor+history.length-lag+i)%history.length];
-                dot+=v*pcm[i];ref+=v*v;
-            }
-            if(ref>.0001&&dot*dot>.55*ref*energy)return true;
-        }
-        return false;
-    }
+    private final EchoMatcher matcher=new EchoMatcher();
+    boolean correlated(float[] pcm){return matcher.correlated(pcm);}
     private void synthesize(int g,String part){
         if(g!=generation)return;
         try{
@@ -182,7 +165,7 @@ final class LocalSpeech {
                 int n=player.write(x,i,Math.min(hz/25,x.length-i),AudioTrack.WRITE_NON_BLOCKING);
                 if(n==0){Thread.sleep(6);continue;}
                 if(n<=0)break;
-                remember(x,i,n,hz);i+=n;tail=SystemClock.elapsedRealtime()+500;
+                matcher.remember(x,i,n,hz);i+=n;tail=SystemClock.elapsedRealtime()+500;
             }
             long until=SystemClock.elapsedRealtime()+800;
             while(g==generation&&player.getPlaybackHeadPosition()<x.length&&SystemClock.elapsedRealtime()<until){

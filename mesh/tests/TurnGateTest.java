@@ -12,6 +12,15 @@ public class TurnGateTest {
     }
     static void check(boolean result){if(!result)throw new AssertionError();}
     public static void main(String[] args){
+        EchoMatcher matcher=new EchoMatcher();
+        java.util.Random random=new java.util.Random(44);
+        float[] speaker=new float[9600],mic=new float[320];
+        for(int i=0;i<speaker.length;i++)speaker[i]=(float)random.nextGaussian()*.1f;
+        matcher.remember(speaker,0,speaker.length,16000);
+        for(int i=0;i<mic.length;i++)mic[i]=speaker[7231+i]*.3f+(float)random.nextGaussian()*.002f;
+        check(matcher.correlated(mic));
+        for(int i=0;i<mic.length;i++)mic[i]=(float)random.nextGaussian()*.05f;
+        check(!matcher.correlated(mic));
         String ref="明天上午有一个会议";
         check(!simulate(4,false).probableSpeech());
         check(!simulate(20,true).probableSpeech());
