@@ -29,6 +29,11 @@ final class TurnGate {
     }
     boolean probableSpeech(){return voiced>=7&&echoes*3<voiced;}
     boolean end(){return frames>=1000||quiet>=22&&voiced>0||frames>=250&&voiced==0;}
+    // Short prefixes need a little more room for a mid-sentence breath.
+    boolean finish(int afterSpeech,String partial){
+        if(frames>=1000||frames>=250&&voiced==0)return true;
+        return clean(partial).length()<=3 ? quiet>=31||afterSpeech>=20 : end()||afterSpeech>=8;
+    }
     boolean accept(String text,String ref,boolean last){
         String a=clean(text);
         if(a.isEmpty())return false;

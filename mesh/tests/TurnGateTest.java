@@ -36,6 +36,10 @@ public class TurnGateTest {
         check(!user.end());
         for(int j=0;j<22;j++)user.feed(new float[320],false,false);
         check(user.end());
+        check(!user.finish(10,"等一下"));
+        check(user.finish(10,"我想换个话题"));
+        for(int j=0;j<9;j++)user.feed(new float[320],false,false);
+        check(user.finish(19,"等一下"));
         System.out.println("TurnGate: all checks passed");
     }
 }

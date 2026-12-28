@@ -80,7 +80,7 @@ final class LocalSpeech {
                 if(playing&&detected&&gate.probableSpeech())hold(true);
                 stream.acceptWaveform(pcm,16000);
                 // Silero already observes 220 ms of silence. Bound the wait in a noisy room.
-                boolean end=gate.end()||afterSpeech>=8;
+                boolean end=(gate.end()||afterSpeech>=8)&&gate.finish(afterSpeech,asr.getResult(stream).getText());
                 if(end)stream.acceptWaveform(new float[9600],16000);
                 while(asr.isReady(stream))asr.decode(stream);
                 if(!end&&++count%4!=0)continue;
