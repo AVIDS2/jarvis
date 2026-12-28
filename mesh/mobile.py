@@ -3,6 +3,8 @@ import asyncio,base64,datetime as dt,hashlib,html,io,json,os,re,secrets,ssl,thre
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 import qrcode
+import socket
+import continuity
 from array import array
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes,serialization
@@ -52,18 +54,32 @@ def update(key,value):
         tmp.write_text(json.dumps(d),encoding='ascii')
         tmp.replace(GRANTS)
 
-def invite(voice=False,share=False,session=''):
+def invite(voice=False,share=False,session='',portable=False):
     if not re.fullmatch(r'jarvis-[a-zA-Z0-9_.-]{1,85}',session): session='jarvis-mobile-'+secrets.token_hex(8)
     code=secrets.token_urlsafe(32)
     with lock:
         invitations.clear()
-        invitations[code]=(time.monotonic()+300,voice,share,session)
-    return 'J4|'+host().split('@')[-1]+'|'+pin+'|'+code
+        invitations[code]=(time.monotonic()+300,voice,share,session,portable)
+    return ('J5|' if portable else 'J4|')+host().split('@')[-1]+'|'+pin+'|'+code
 
-def pair(code):
+def pair(code,extra=None):
     with lock:
         v=invitations.pop(code,None)
     if not v or time.monotonic()>v[0]: raise PermissionError()
+    if v[4]:
+        if extra is None: raise PermissionError()
+        token=secrets.token_urlsafe(32)
+        secondary=secrets.token_urlsafe(32)
+        cloud=digest(secondary.encode())
+        continuity.manage('allow',cloud,voice=v[1],share=v[2])
+        try:
+            update(digest(token.encode()),dict(id='Android · '+secrets.token_hex(3),voice=v[1],
+                session=v[3],cloud=cloud,share=v[2]))
+            extra.update(backup=secondary,backupPin=continuity.fingerprint())
+        except Exception:
+            continuity.manage('revoke',cloud)
+            raise
+        return token
     admin=direct()
     ticket=admin.call('ticket',role='phone')
     phone=admin.call('pair',code=ticket['code'],name='Android · '+secrets.token_hex(2))
@@ -73,11 +89,40 @@ def pair(code):
     if v[2]: admin.call('notebook',op='share',enabled=True,id=phone['id'])
     return phone['token']
 
+def retire(k):
+    # Forget local credentials immediately. Retain only an opaque ID for board cleanup.
+    with board_lock:
+        d=grants().get(k)
+        if not d: return
+        board=d.get('board') or (None if d.get('cloud') else d['id'])
+        if board:
+            update(k,dict(id=board,retired=True))
+        else:
+            update(k,None)
+    if board and board_online:
+        cleanup_board(k,board)
+
+def cleanup_board(k,board):
+    try: direct().call('device',id=board,disable=True)
+    except OSError: return
+    update(k,None)
+
 def revoke(k):
     data=grants().get(k)
-    if data:
-        update(k,None)
-        direct().call('device',id=data['id'],disable=True)
+    if data and data.get('cloud'):
+        continuity.manage('revoke',data['cloud'])
+    retire(k)
+
+def reconcile():
+    while not stop.wait(45):
+        for k,d in grants().items():
+            if stop.is_set(): return
+            if d.get('retired'):
+                if board_online: cleanup_board(k,d['id'])
+            elif d.get('cloud'):
+                try: continuity.manage('check',d['cloud'])
+                except PermissionError: retire(k)
+                except Exception: pass  # An unreachable VPS does not imply revocation.
 
 def response(s):
     a=s['ambient']
@@ -97,18 +142,33 @@ class Page(BaseHTTPRequestHandler):
         from urllib.parse import parse_qs
         if self.headers.get('Host')!=ORIGIN[7:] or self.headers.get('Origin')!=ORIGIN: return self.send_error(403)
         n=int(self.headers.get('Content-Length',0))
-        if not 0<n<1024: return self.send_error(400)
+        if not 0<n<4096: return self.send_error(400)
         data=parse_qs(self.rfile.read(n).decode())
         if data.get('csrf')!=[CSRF]: return self.send_error(403)
         if self.path=='/invite':
-            code=invite('voice' in data,'share' in data,data.get('session',[''])[0])
+            code=invite('voice' in data,'share' in data,data.get('session',[''])[0],'portable' in data and continuity.CERT.exists())
             out=io.BytesIO()
             qrcode.make(code).save(out,format='PNG')
             return self.page('<h2>在手机上扫一扫</h2><img width="296" src="data:image/png;base64,'+
                 base64.b64encode(out.getvalue()).decode()+'"><p>仅限本人，五分钟内有效一次。二维码包含临时授权，请勿分享。</p><details><summary>手动连接串</summary><textarea readonly>'+html.escape(code)+'</textarea></details><a href="/">返回设备中心</a>')
+        if self.path in ('/notes','/save-note'):
+            key=data.get('key',[''])[0]
+            g=grants().get(key,{})
+            if not g.get('cloud') or not g.get('share'): return self.send_error(403)
+            try:
+                if self.path=='/save-note':
+                    msg=data.get('note',[''])[0].strip()
+                    if not msg.isprintable() or not 1<=len(msg)<=240: return self.send_error(400)
+                    continuity.manage('save',g['cloud'],text=msg,minutes=1 if 'remind' in data else 0)
+                form=('<form method=post action="/save-note"><input type=hidden name=csrf value="'+CSRF+
+                      '"><input type=hidden name=key value="'+html.escape(key)+'"><input type=text maxlength=240 name=note required placeholder="添加到这台手机的随身记忆">'+
+                      '<button>保存</button><button name=remind value=yes>一分钟后提醒</button></form>')
+                notes=continuity.manage('read',g['cloud'])['notes']
+                return self.page('<h2>随身记忆</h2>'+form+(''.join('<p>'+html.escape(n['text'])+'</p>' for n in notes) or '<p>还没有记录</p>')+'<a href="/">返回设备中心</a>')
+            except OSError: return self.page('暂时无法读取随身记忆')
         if self.path=='/revoke':
             try: revoke(data.get('key',[''])[0])
-            except OSError: return self.page('手机网关已停用此授权。请在 X3 管理页确认撤销。')
+            except OSError: return self.page('尚未确认所有端都已撤销，请检查 VPS 或 X3 连接后重试。')
         elif self.path=='/close':
             with lock: invitations.clear()
         else: return self.send_error(404)
@@ -117,17 +177,20 @@ class Page(BaseHTTPRequestHandler):
         if self.headers.get('Host')!=ORIGIN[7:] or self.path!='/': return self.send_error(403)
         field='<input type=hidden name=csrf value="'+CSRF+'">'
         try:
+            if not board_online: raise OSError()
             s=direct().call('state')
             devices=''.join('<p>'+html.escape(d['name'])+' · '+('在线' if d['online'] else '离线')+'</p>' for d in s['devices'])
-        except OSError: devices='<p>协调端不可用，请先启动工作台。</p>'
+        except OSError: devices='<p>X3 未连接 · 随身模式仍可配对</p>'
         sid=''
         try: sid=(STATE/'current-session.txt').read_text().strip()
         except OSError: pass
-        share_session=('<label><input type=checkbox name=session value="'+html.escape(sid)+'"> 接续当前电脑会话，仅限本人</label>') if sid else ''
+        share_session=('<label><input type=checkbox name=session value="'+html.escape(sid)+'"> 电脑实时语音接续当前会话，仅限本人</label>') if sid else ''
+        portable=('<label><input type=checkbox name=portable checked> 随身模式 · 电脑关机后仍能用（需 0.5 版）</label>'
+          '<p>随身对话通过你的 VPS 调用所选模型。开启共享后，随身记忆和最近 8 轮随身对话保存在 VPS，相关内容会发送给所选厂商。电脑工具和 X3 任务需要对应设备在线。</p>') if continuity.CERT.exists() else ''
         phones=''.join('<form method=post action="/revoke">'+field+
           '<input type=hidden name=key value="'+key+'">'+html.escape(d['id'])+(' · 语音与工具' if d['voice'] else ' · 任务')+
-          ' <button>撤销</button></form>' for key,d in grants().items())
-        self.page('<h1>设备中心</h1>'+devices+'<hr><h2>连接 Android</h2><form method=post action="/invite">'+field+
+          (' <button formaction=/notes>随身记忆</button>' if d.get('cloud') and d.get('share') else '')+' <button>撤销</button></form>' for key,d in grants().items() if not d.get('retired'))
+        self.page('<h1>设备中心</h1>'+devices+'<hr><h2>连接 Android</h2><form method=post action="/invite">'+field+portable+
           '<label><input type=checkbox name=share> 允许读写共享记忆与提醒</label>'+
           '<label><input type=checkbox name=voice> 允许语音、文字和电脑智能体工具</label>'+share_session+
           '<p>只给自己的手机开启语音。授权后可以调用桌面工具，文本和相关记忆会发送给模型服务商。</p>'+
@@ -172,35 +235,64 @@ async def handle(reader,writer):
     try:
         first=await read(8)
         token=first.get('token','')
-        if 'code' in first: token=await asyncio.to_thread(pair,first['code'])
+        extra={}
+        if 'code' in first: token=await asyncio.to_thread(pair,first['code'],extra)
         key=digest(token.encode())
         grant=grants().get(key)
-        if not grant: raise PermissionError()
-        client=Client(PORT,STATE/'hub.pem',token,(STATE/'direct.txt').read_text().strip())
+        if not grant or grant.get('retired'): raise PermissionError()
+        portable='cloud' in grant
+        authorized=time.monotonic() if extra else float('-inf')
+        async def validate():
+            nonlocal authorized
+            if not portable or time.monotonic()-authorized<25: return
+            try: await asyncio.to_thread(continuity.manage,'check',grant['cloud'])
+            except PermissionError:
+                await asyncio.to_thread(retire,key)
+                raise
+            authorized=time.monotonic()
+        await validate()
+        client=None if portable else board_client(token)
         visible=False
         async def snapshot():
-            nonlocal verified
-            s=await asyncio.to_thread(client.call,'state',visible=visible)
-            if s['role']!='phone' or s['id']!=grant['id']: raise PermissionError()
+            nonlocal verified,client
             verified=time.monotonic()
-            await send(response(s))
+            payload=dict(type='state',devices=[dict(name='Windows',role='worker',online=True)],
+                         environment={},notes=[],alerts=[],tasks=[],planner=False)
+            if portable and board_online and client is None:
+                client=await asyncio.to_thread(enrol_board,key,grant)
+            if client and (board_online or not portable):
+                try:
+                    s=await asyncio.to_thread(client.call,'state',visible=visible)
+                    if s['role']!='phone' or s['id']!=grant.get('board',grant['id']): raise PermissionError()
+                    payload=response(s)
+                    payload['board']=True
+                except OSError:
+                    if not portable: raise
+                    client=None
+            if portable:
+                payload['desktopVoice']=voice_online
+            await send(payload)
         verified=0
+        if extra: await send(dict(type='paired',token=token,voice=grant['voice'],**extra))
         await snapshot()
-        await send(dict(type='paired',token=token,voice=grant['voice']))
+        if not extra: await send(dict(type='paired',token=token,voice=grant['voice']))
         while True:
             m=await read(16)
             t=m.get('type')
             if time.monotonic()-verified>=5 or t in ('start','text','poll'):
-                if key not in grants(): raise PermissionError()
+                if grants().get(key,{}).get('id')!=grant['id']: raise PermissionError()
+                await validate()
                 if t!='poll': await snapshot()
             if t=='poll':
                 visible=m.get('visible') is True
                 await snapshot()
             elif t=='logout':
-                await asyncio.to_thread(client.call,'logout')
-                update(key,None)
+                await asyncio.to_thread(revoke,key)
                 raise PermissionError()
             elif t in ('sample','save','ack','forget'):
+                if not client:
+                    await send(dict(type='error',text='X3 当前离线'))
+                    continue
                 try:
                     if t=='sample': await asyncio.to_thread(sample,client)
                     else:
@@ -242,20 +334,64 @@ async def handle(reader,writer):
         writer.close()
         await end()
 
+board_online=False
+voice_online=False
+board_lock=threading.Lock()
+
+def board_client(token):
+    return Client(PORT,STATE/'hub.pem',token,(STATE/'direct.txt').read_text().strip())
+
+def enrol_board(key,grant):
+    with board_lock:
+        current=grants().get(key)
+        if not current or current.get('retired'): raise PermissionError()
+        if not current.get('board'):
+            admin=direct()
+            ticket=admin.call('ticket',role='phone')
+            phone=admin.call('pair',code=ticket['code'],name=grant['id'])
+            if phone['role']!='phone': raise PermissionError()
+            current.update(board=phone['id'],board_token=phone['token'])
+            with lock:
+                if key not in grants(): raise PermissionError()
+                update(key,current)
+        grant.update(current)
+        return board_client(grant['board_token'])
+
+def monitor():
+    global board_online,voice_online
+    while not stop.is_set():
+        try:
+            with socket.create_connection(('127.0.0.1',8111),.4): voice_online=True
+        except OSError: voice_online=False
+        try:
+            address=(STATE/'direct.txt').read_text().strip()
+            with socket.create_connection((address,PORT),1) as s:
+                ctx=ssl.create_default_context(cafile=str(STATE/'hub.pem'))
+                with ctx.wrap_socket(s,server_hostname=address): board_online=True
+        except (OSError,ValueError): board_online=False
+        stop.wait(4)
+
 async def main():
     STATE.mkdir(exist_ok=True,parents=True)
     server=await asyncio.start_server(handle,'127.0.0.1',19445,ssl=identity(),ssl_handshake_timeout=6,limit=16384)
+    threading.Thread(target=monitor,daemon=True).start()
+    threading.Thread(target=reconcile,daemon=True).start()
     panel=ThreadingHTTPServer(('127.0.0.1',19446),Page)
     threading.Thread(target=panel.serve_forever,daemon=True).start()
     print('Device center',ORIGIN,flush=True)
     with open(STATE/'mobile-relay.log','ab') as log:
         relay=threading.Thread(target=supervise,args=(stop,log),daemon=True)
         relay.start()
+        attach=None
+        if (STATE/'auto.enabled').exists():
+            from resume import attach as resume
+            attach=asyncio.create_task(resume(lambda:board_online,stop))
         try:
             async with server:
                 while not (STATE/'mobile.stop').exists(): await asyncio.sleep(1)
         finally:
             stop.set()
+            if attach: await attach
             panel.shutdown()
             relay.join(8)
             (STATE/'mobile.stop').unlink(missing_ok=True)

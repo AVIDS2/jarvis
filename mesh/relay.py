@@ -64,7 +64,7 @@ def supervise(stop,log):
             if not routes: raise OSError("No physical route")
             source=routes[fails%len(routes)]
             cmd=vps_args(source)+["-N","-R","127.0.0.1:28444:127.0.0.1:19445",target]
-            with sp.Popen(cmd,stdin=sp.DEVNULL,stderr=log) as p:
+            with sp.Popen(cmd,stdin=sp.DEVNULL,stderr=log,creationflags=getattr(sp,"CREATE_NO_WINDOW",0)) as p:
                 while p.poll() is None and not stop.wait(2): pass
                 if p.poll() is None: p.terminate()
         except (OSError,ValueError,sp.SubprocessError): pass

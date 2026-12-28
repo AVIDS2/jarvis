@@ -1,3 +1,4 @@
+import { desktopChoice } from "./model-hub.mjs";
 import { modelContext } from "./turn-context.mjs";
 import { localMemory } from "./local-memory.mjs";
 import { createServer } from "node:http";
@@ -70,10 +71,11 @@ if (useStreamingProfile) {
   process.env.JARVIS_VOICE_PROFILE = "streaming";
   if (existsSync(resolve(ROOT, "runtime/melo.enabled"))) process.env.JARVIS_STREAMING_TTS ||= "melo";
 }
-const requestedModel = useStreamingProfile ? (process.env.JARVIS_STREAMING_MODEL || "deepseek-v4-flash")
-  : process.env.JARVIS_MODEL?.trim() || "mimo-v2.6-flash";
-const provider = requestedModel.startsWith("deepseek-") ? "deepseek" : "xiaomi";
-const MODEL_ID = ({ "mimo-v2.5": "mimo-v2.6-flash", "mimo-v2.5-pro": "mimo-v2.6-pro" })[requestedModel] ?? requestedModel;
+const savedChoice = desktopChoice();
+const requestedModel = savedChoice?.model || (useStreamingProfile ? (process.env.JARVIS_STREAMING_MODEL || "deepseek-v4-flash")
+  : process.env.JARVIS_MODEL?.trim() || "mimo-v2.6-flash");
+const provider = savedChoice?.provider || (requestedModel.startsWith("deepseek-") ? "deepseek" : "xiaomi");
+const MODEL_ID = savedChoice?.model || (({ "mimo-v2.5": "mimo-v2.6-flash", "mimo-v2.5-pro": "mimo-v2.6-pro" })[requestedModel] ?? requestedModel);
 const VOICE_RUNTIME_HTTP_BASE = (process.env.MINIMIND_BACKEND_HTTP_BASE || "http://127.0.0.1:8111").replace(/\/$/, "");
 const ASSISTANT_NAME = (process.env.JARVIS_ASSISTANT_NAME || "未命名角色").trim() || "未命名角色";
 const localEnabled = process.env.JARVIS_MEMORY_DISABLED !== "1" && Boolean(process.env.DEEPSEEK_API_KEY) &&

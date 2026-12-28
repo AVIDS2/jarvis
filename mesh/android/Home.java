@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @SuppressWarnings("deprecation")
 public class Home extends Activity {
+    final LocalSpeech local=new LocalSpeech(this);
     FrameLayout root; WebView web;
     SharedPreferences prefs;
     Camera camera; SurfaceView preview;
@@ -62,8 +63,8 @@ public class Home extends Activity {
         if(prefs.contains("host")){
             event("{\"type\":\"connecting\",\"voice\":"+prefs.getBoolean("voice",false)+"}");
             if(!prefs.getBoolean("paused",false)){
-                if(Link.live!=null && Link.live.connected()){
-                    event("{\"type\":\"paired\",\"voice\":"+prefs.getBoolean("voice",false)+"}");
+                if(Link.live!=null && Link.live.available()){
+                    Link.live.render();
                     Link.live.offer("{\"type\":\"poll\",\"visible\":true}");
                 }else start();
             }
@@ -76,11 +77,11 @@ public class Home extends Activity {
     }
     protected void onResume(){super.onResume();Link.screen=this;Link.visible=true;}
     protected void onPause(){
-        stopMic();closeCamera();Link.visible=false;
+        local.stop();stopMic();closeCamera();Link.visible=false;
         if(Link.live!=null){Link.live.silence();Link.live.offer("{\"type\":\"end\"}");}
         super.onPause();
     }
-    protected void onDestroy(){if(Link.screen==this)Link.screen=null;web.destroy();super.onDestroy();}
+    protected void onDestroy(){local.close();if(Link.screen==this)Link.screen=null;web.destroy();super.onDestroy();}
     public void onBackPressed(){if(preview!=null)closeCamera();else super.onBackPressed();}
     void event(String data){
         runOnUiThread(()->{
@@ -93,7 +94,7 @@ public class Home extends Activity {
     void pair(String code){
         if(prefs.contains("token"))return;
         String[] parts=code.trim().split("\\|");
-        if(parts.length!=4||!"J4".equals(parts[0])||!parts[1].matches("[0-9.]{7,15}")||
+        if(parts.length!=4||!parts[0].matches("J[45]")||!parts[1].matches("[0-9.]{7,15}")||
             !parts[2].matches("[0-9a-f]{64}")||!parts[3].matches("[A-Za-z0-9_-]{43}")){
             info("请使用电脑设备中心生成的配对二维码");return;
         }
@@ -154,9 +155,11 @@ public class Home extends Activity {
     void mic(){
         if(recording){stopMic();return;}
         if(!Link.visible||Link.live==null||!prefs.getBoolean("voice",false))return;
+        if(!Link.live.remoteVoice()&&!prefs.contains("backup"))return;
         if(checkSelfPermission("android.permission.RECORD_AUDIO")!=PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{"android.permission.RECORD_AUDIO"},2);return;
         }
+        if(local.listening||!Link.live.remoteVoice()){local.listen();return;}
         if(recorder!=null&&recorder.isAlive())return;
         recording=true;
         Link.live.offer("{\"type\":\"start\"}");
@@ -186,14 +189,14 @@ public class Home extends Activity {
                     case "scan":scanCamera();break;
                     case "pair":pair(arg);break;
                     case "mic":mic();break;
-                    case "pause":stopMic();prefs.edit().putBoolean("paused",true).commit();
+                    case "pause":local.stop();stopMic();prefs.edit().putBoolean("paused",true).commit();
                         stopService(new Intent(Home.this,Link.class));event("{\"type\":\"paused\"}");break;
                     case "retry":start();if(l!=null)l.disconnect();break;
-                    case "reset":stopMic();prefs.edit().clear().commit();stopService(new Intent(Home.this,Link.class));event("{\"type\":\"revoked\"}");break;
+                    case "reset":local.stop();stopMic();prefs.edit().clear().commit();stopService(new Intent(Home.this,Link.class));event("{\"type\":\"revoked\"}");break;
                     case "send":
                         if(l!=null){
                             if(arg.contains("\"type\":\"interrupt\""))l.silence();
-                            l.offer(arg);
+                            l.route(arg);
                         }
                         break;
                 }

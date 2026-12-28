@@ -54,19 +54,22 @@ public class Link extends Service {
         live=this;
     }
     public int onStartCommand(Intent i,int flags,int startId){
+        if(!prefs.contains("host")||prefs.getBoolean("paused",false)){stopSelf();return START_NOT_STICKY;}
         if(worker==null){
             worker=new Thread(this::loop,"mobile-link");worker.start();
         }
-        return START_NOT_STICKY;
+        startCloud();
+        return START_STICKY;
     }
     public void onDestroy(){
         running=false;live=null;disconnect();silence();
         if(worker!=null)worker.interrupt();
+        if(secondary!=null)secondary.interrupt();
         sound.shutdownNow();timer.shutdownNow();
         AudioTrack a=track;if(a!=null)a.release();
         super.onDestroy();
     }
-    void disconnect(){try{if(socket!=null)socket.close();}catch(Exception ignored){}}
+    void disconnect(){try{if(socket!=null)socket.close();if(standby!=null)standby.close();}catch(Exception ignored){}}
     void offer(String m){if(socket!=null && !queue.offer(m))disconnect();}
     private void display(String s){Home a=screen;if(a!=null)a.event(s);}
     static String hex(byte[] bytes){
@@ -74,7 +77,7 @@ public class Link extends Service {
         for(byte x:bytes)b.append(String.format(Locale.US,"%02x",x&255));
         return b.toString();
     }
-    private SSLSocket dial(String host,final String pin) throws Exception {
+    private SSLSocket dial(String host,final String pin,int port) throws Exception {
         SSLContext ssl=SSLContext.getInstance("TLS");
         ssl.init(null,new TrustManager[]{new X509TrustManager(){
             public void checkClientTrusted(X509Certificate[] c,String auth) throws java.security.cert.CertificateException {throw new java.security.cert.CertificateException();}
@@ -90,17 +93,143 @@ public class Link extends Service {
         }},null);
         SSLSocket s=(SSLSocket)ssl.getSocketFactory().createSocket();
         try{
-            s.connect(new InetSocketAddress(host,28443),8500);s.setTcpNoDelay(true);s.setSoTimeout(19000);
+            s.connect(new InetSocketAddress(host,port),8500);s.setTcpNoDelay(true);s.setSoTimeout(19000);
             s.startHandshake();return s;
         }catch(Exception e){s.close();throw e;}
     }
+    private volatile JSONObject pc,cloud;
+    private volatile Socket standby;
+    private volatile boolean readAloud;
+    private volatile Thread secondary;
+    private final BlockingQueue<String> outbox=new ArrayBlockingQueue<>(32);
+    boolean available(){return cloud!=null||connected();}
+    boolean remoteVoice(){return !prefs.contains("backup")||(pc!=null&&pc.optBoolean("desktopVoice"));}
+    synchronized void startCloud(){
+        if(secondary!=null||!prefs.contains("backup")||!running)return;
+        secondary=new Thread(this::standbyLoop,"mobile-continuity");
+        secondary.start();
+    }
+    void route(String raw){
+        try{
+            String type=new JSONObject(raw).getString("type");
+            if("interrupt".equals(type)){
+                readAloud=false;
+                silence();
+                if(screen!=null)screen.local.stop();
+                if(cloud!=null)cloudSend(raw,false);
+                offer(raw);return;
+            }
+            if("logout".equals(type)&&prefs.contains("backup")){
+                if(pc!=null)offer(raw);
+                else if(cloud!=null)cloudSend(raw,false);
+                else display("{\"type\":\"error\",\"text\":\"随身服务未连接，请稍后解除配对\"}");
+                return;
+            }
+            if(prefs.contains("backup")&&!"sample".equals(type)){
+                cloudSend(raw,false);return;
+            }
+            offer(raw);
+        }catch(JSONException ignored){}
+    }
+    void cloudSend(String raw,boolean aloud){
+        if(cloud==null||!outbox.offer(raw)){
+            display("{\"type\":\"error\",\"text\":\"随身服务正在重连，请稍后再试\"}");return;
+        }
+        if(aloud)readAloud=true;
+    }
+    synchronized void render(){
+        if(!running||!prefs.contains("token"))return;
+        JSONObject primary=pc,backup=cloud;
+        if(primary==null&&backup==null){display("{\"type\":\"offline\"}");return;}
+        try{
+            JSONObject s=primary==null?new JSONObject("{\"type\":\"state\",\"environment\":{},\"tasks\":[],\"notes\":[],\"alerts\":[],\"devices\":[]}"):new JSONObject(primary.toString());
+            if(prefs.contains("backup")){
+                JSONObject env=s.getJSONObject("environment");
+                s.put("portable",true).put("cloud",backup!=null).put("desktop",primary!=null);
+                env.put("shared",backup!=null&&backup.optBoolean("shared"));
+                JSONArray devices=new JSONArray();
+                devices.put(new JSONObject().put("name","Windows").put("online",primary!=null));
+                devices.put(new JSONObject().put("name","VPS · 随身").put("online",backup!=null));
+                devices.put(new JSONObject().put("name","RDK X3").put("online",s.optBoolean("board")));
+                devices.put(new JSONObject().put("name","Android").put("online",true));
+                s.put("devices",devices);
+                if(backup!=null){
+                    s.put("notes",backup.getJSONArray("notes")).put("alerts",backup.getJSONArray("alerts"));
+                    env.put("destination","inbox");
+                    alerts(s);
+                }
+            }
+            display(s.toString());
+            display(new JSONObject().put("type","paired").put("voice",prefs.getBoolean("voice",false))
+                .put("portable",prefs.contains("backup")).put("desktop",primary!=null).toString());
+        }catch(JSONException ignored){}
+    }
+    void revoked(){
+        prefs.edit().clear().commit();
+        display("{\"type\":\"revoked\"}");stopSelf();
+    }
+    void standbyLoop(){
+        int delay=1;
+        while(running&&prefs.contains("backup")){
+            try(SSLSocket s=dial(prefs.getString("host",""),prefs.getString("backupPin",""),28445)){
+                s.setSoTimeout(30000);
+                BufferedReader r=new BufferedReader(new InputStreamReader(s.getInputStream(),"UTF-8"));
+                PrintWriter w=new PrintWriter(new OutputStreamWriter(s.getOutputStream(),"UTF-8"),true);
+                w.println(new JSONObject().put("token",prefs.getString("backup","")).toString());
+                outbox.clear();standby=s;
+                Thread tx=new Thread(()->{
+                    long next=SystemClock.elapsedRealtime()+5000;
+                    try{
+                        while(running&&!s.isClosed()){
+                            String line=outbox.poll(250,TimeUnit.MILLISECONDS);
+                            if(line!=null)w.println(line);
+                            long now=SystemClock.elapsedRealtime();
+                            if(now>=next){w.println("{\"type\":\"poll\"}");next=now+(visible?5000:15000);}
+                            if(w.checkError())break;
+                        }
+                    }catch(InterruptedException ignored){}finally{try{s.close();}catch(Exception ignored){}}
+                });
+                tx.start();
+                StringBuilder answer=new StringBuilder();
+                try{
+                    String line;
+                    while(running&&(line=r.readLine())!=null){
+                        JSONObject e=new JSONObject(line);
+                        switch(e.getString("type")){
+                            case "revoked":revoked();return;
+                            case "cloud":cloud=e;delay=1;render();continue;
+                            case "assistant.started":answer.setLength(0);break;
+                            case "assistant.delta":answer.append(e.optString("text"));break;
+                            case "assistant.completed":
+                                Home h=screen;String result=answer.toString();
+                                if(readAloud&&h!=null&&visible)h.runOnUiThread(()->h.local.speak(result,gain));
+                                readAloud=false;break;
+                            case "error":case "assistant.interrupted":readAloud=false;break;
+                        }
+                        display(line);
+                    }
+                }finally{tx.interrupt();tx.join(500);}
+            }catch(Exception ignored){}
+            finally{
+                boolean hadCloud=cloud!=null;
+                standby=null;cloud=null;readAloud=false;
+                if(hadCloud&&running&&prefs.contains("backup")){
+                    display("{\"type\":\"error\",\"text\":\"随身连接已断开，正在重连\"}");render();
+                }
+            }
+            if(!running)return;
+            try{Thread.sleep(delay*1000L);}catch(InterruptedException ignored){}
+            delay=Math.min(delay*2,16);
+        }
+    }
+
     void loop(){
         int delay=1;
         while(running){
             String address=prefs.getString("host","");
             if(address.isEmpty()){stopSelf();return;}
             String pin=prefs.getString("pin","");
-            try(SSLSocket s=dial(address,pin)){
+            try(SSLSocket s=dial(address,pin,28443)){
                 if(!running||!pin.equals(prefs.getString("pin","")))continue;
                 BufferedReader r=new BufferedReader(new InputStreamReader(s.getInputStream(),"UTF-8"));
                 PrintWriter w=new PrintWriter(new OutputStreamWriter(s.getOutputStream(),"UTF-8"),true);
@@ -126,14 +255,16 @@ public class Link extends Service {
                         JSONObject e=new JSONObject(line);
                         String t=e.optString("type");
                         if("revoked".equals(t)){
-                            prefs.edit().clear().commit();display(line);stopSelf();return;
+                            revoked();return;
                         }
                         if("paired".equals(t)){
-                            delay=1;prefs.edit().putString("token",e.getString("token")).remove("code")
-                                    .putBoolean("voice",e.optBoolean("voice")).commit();
-                            e.remove("token");display(e.toString());continue;
+                            delay=1;
+                            SharedPreferences.Editor edit=prefs.edit().putString("token",e.getString("token")).remove("code")
+                                    .putBoolean("voice",e.optBoolean("voice"));
+                            if(e.has("backup"))edit.putString("backup",e.getString("backup")).putString("backupPin",e.getString("backupPin"));
+                            edit.commit();startCloud();render();continue;
                         }
-                        if("state".equals(t))alerts(e);
+                        if("state".equals(t)){pc=e;if(!e.has("desktopVoice"))alerts(e);render();continue;}
                         if("error".equals(t)&&screen!=null){
                             Home h=screen;
                             if(h!=null)h.runOnUiThread(()->h.stopMic());
@@ -148,9 +279,14 @@ public class Link extends Service {
                     }
                 }finally{tx.interrupt();tx.join(500);}
             }catch(Exception e){android.util.Log.w("JarvisLink",e.getClass().getSimpleName());}
-            finally{socket=null;silence();}
+            finally{
+                boolean lostVoice=pc!=null&&pc.optBoolean("desktopVoice");
+                socket=null;pc=null;silence();
+                Home active=screen;
+                if(lostVoice&&active!=null)active.runOnUiThread(active::stopMic);
+            }
             if(!running)return;
-            display("{\"type\":\"offline\"}");
+            render();
             try{Thread.sleep(delay*1000L);}catch(InterruptedException ignored){}
             delay=Math.min(16,delay*2);
         }
