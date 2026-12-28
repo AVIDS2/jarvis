@@ -71,12 +71,26 @@ async function stream(profile,messages,emit,signal,probe,context={}){
   const apiKey=keyFor(profile,profile.provider);
   if(!model||!apiKey)throw Error();
   const system=messages.filter(m=>m.role==="system").map(m=>m.content).join("\n");
-  const history=messages.filter(m=>m.role!=="system").map(m=>m.role==="user"?
+  const asMessage=m=>m.role==="user"?
     {role:"user",content:m.content,timestamp:Date.now()}:
     {role:"assistant",content:[{type:"text",text:m.content}],timestamp:Date.now(),
      api:model.api,provider:model.provider,model:model.id,stopReason:"stop",
      usage:{input:0,output:0,totalTokens:0,cacheRead:0,cacheWrite:0,
-       cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}});
+       cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}};
+  const history=[];
+  for(const m of messages){
+    if(m.role==="system")continue;
+    // Replay real actions as separate Pi call/result pairs, never as assistant prose.
+    for(const job of m.calls??[]){
+      const id="call_"+job.id,name="kernel_"+job.kind;
+      history.push({...asMessage(m),stopReason:"toolUse",content:[{
+        type:"toolCall",id,name,arguments:job.arg?{arg:job.arg}:{}
+      }]});
+      history.push({role:"toolResult",toolCallId:id,toolName:name,isError:job.state==="failed",
+        content:[{type:"text",text:JSON.stringify({state:job.state})}],timestamp:Date.now()});
+    }
+    history.push(asMessage(m));
+  }
   let answer="";
   for(let step=0;step<3;step++){
     const tools=probe||step===2?undefined:toolsFor(context);

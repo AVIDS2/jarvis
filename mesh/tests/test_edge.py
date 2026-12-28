@@ -70,6 +70,18 @@ class Edge(unittest.TestCase):
         for bad in ('-3 餐饮','0.002 舍入','nan 错误'):
             with self.assertRaises(ValueError):self.run_job('expense',bad)
 
+    def test_replay_structured_receipts(self):
+        self.store.db.execute('UPDATE phones SET voice=1')
+        j=self.run_job('expense','5.40 交通')
+        self.store.remember(self.owner,'记一笔交通支出','请确认',[j['id']])
+        self.approve(j)
+        self.dispatch()
+        reply=self.store.messages(self.owner,'接下来记进展')[-2]
+        self.assertEqual(reply['content'],'请确认')
+        self.assertEqual(reply['calls'],[dict(id=j['id'],kind='expense',arg='5.40 交通',state='done')])
+        self.k.act(self.owner,dict(op='toggle',kind='expense',enabled=False),'phone')
+        self.assertNotIn('交通',str(self.store.messages(self.owner,'你好')))
+
     def test_delivery_order(self):
         self.approve(self.run_job('handoff'))
         self.assertIsNone(self.k.work(self.owner,'pc'))
