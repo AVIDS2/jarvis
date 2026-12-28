@@ -90,6 +90,25 @@ final class VoiceModels {
             new File(dir,"complete").createNewFile();
         }
     }
+    Vad detector() throws IOException {
+        File path=new File(dir,"silero-1.onnx");
+        if(!path.exists()){
+            File temp=new File(dir,"silero-1.tmp");
+            try(ZipFile z=new ZipFile(ctx.getPackageCodePath());
+                InputStream in=z.getInputStream(z.getEntry("silero_vad.onnx"));
+                OutputStream out=new FileOutputStream(temp)){
+                byte[] buf=new byte[65536];
+                for(int n;(n=in.read(buf))!=-1;)out.write(buf,0,n);
+            }
+            if(!temp.renameTo(path))throw new IOException();
+        }
+        SileroVadModelConfig model=new SileroVadModelConfig();
+        model.setModel(path.getPath());model.setWindowSize(512);
+        model.setMinSpeechDuration(.128f);model.setMinSilenceDuration(.22f);model.setThreshold(.58f);
+        VadModelConfig cfg=new VadModelConfig();
+        cfg.setSampleRate(16000);cfg.setNumThreads(1);cfg.setSileroVadModelConfig(model);
+        return new Vad(null,cfg);
+    }
     OnlineRecognizer recognizer(){
         String path=new File(dir,ASR)+"/";
         OnlineTransducerModelConfig trans=new OnlineTransducerModelConfig();

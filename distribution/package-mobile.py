@@ -14,7 +14,9 @@ mesh = out / (prefix+'-Mesh.zip')
 phone = out / (prefix+'-Android.apk')
 dist = root.parent/'whispera/electron-app/renderer-react/dist'
 with zipfile.ZipFile(apk) as z:
-    if any(n.endswith(('.tar.bz2','.onnx','.p12','.pem','.profile')) for n in z.namelist()):
+    if z.read('silero_vad.onnx')!=(root.parent/'whispera/model/vad/silero_vad.onnx').read_bytes():
+        raise ValueError("Unexpected voice detector")
+    if any(n.endswith(('.tar.bz2','.onnx','.p12','.pem','.profile')) for n in z.namelist() if n!='silero_vad.onnx'):
         raise ValueError("Unexpected private asset")
     for abi in ('arm64-v8a','x86_64'):
         for lib in ('libonnxruntime.so','libsherpa-onnx-jni.so'):

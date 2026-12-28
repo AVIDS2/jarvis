@@ -27,6 +27,7 @@ final class TurnGate {
         }
         frames++;
     }
+    boolean probableSpeech(){return voiced>=7&&echoes*3<voiced;}
     boolean end(){return frames>=1000||quiet>=22&&voiced>0||frames>=250&&voiced==0;}
     boolean accept(String text,String ref,boolean last){
         String a=clean(text);

@@ -18,6 +18,8 @@ final class LocalSpeech {
     private volatile String pending="",reference="";
     private volatile long tail;
     private AudioTrack track;
+    private volatile boolean held;
+    private Vad detector;
     private OfflineTts tts;
     private OnlineRecognizer asr;
     private final StringBuilder buffer=new StringBuilder();
@@ -46,6 +48,8 @@ final class LocalSpeech {
         try{
             models.install();
             if(id!=session)return;
+            if(detector==null)detector=models.detector();
+            detector.reset();
             if(asr==null)asr=models.recognizer();
             if(tts==null)tts=models.synthesizer();
             if(id!=session)return;
@@ -62,23 +66,31 @@ final class LocalSpeech {
             }
             short[] raw=new short[320];float[] pcm=new float[320];
             stream=asr.createStream("");
-            TurnGate gate=new TurnGate();String partial="";int count=0;
+            TurnGate gate=new TurnGate();String partial="";int count=0,afterSpeech=0;boolean speech=false;
             while(id==session&&Link.visible){
                 if(mic.read(raw,0,raw.length)!=raw.length)throw new IllegalStateException();
                 for(int i=0;i<pcm.length;i++)pcm[i]=raw[i]/32768f;
-                boolean playing=SystemClock.elapsedRealtime()<tail;
+                detector.acceptWaveform(pcm);
+                while(!detector.empty())detector.pop();
+                boolean detected=detector.isSpeechDetected();
+                speech|=detected;
+                afterSpeech=speech&&!detected?afterSpeech+1:0;
+                boolean playing=held||SystemClock.elapsedRealtime()<tail;
                 gate.feed(pcm,playing,playing&&correlated(pcm));
+                if(playing&&detected&&gate.probableSpeech())hold(true);
                 stream.acceptWaveform(pcm,16000);
-                boolean end=gate.end();
+                // Silero already observes 220 ms of silence. Bound the wait in a noisy room.
+                boolean end=gate.end()||afterSpeech>=8;
                 if(end)stream.acceptWaveform(new float[9600],16000);
                 while(asr.isReady(stream))asr.decode(stream);
                 if(!end&&++count%4!=0)continue;
                 String text=asr.getResult(stream).getText().trim();
-                if(gate.accept(text,reference,end)){
+                if(speech&&gate.accept(text,reference,end)){
                     deliver(id,text,end,!text.equals(partial));
                     partial=text;
                 }else if(end&&!partial.isEmpty())home.event("{\"type\":\"asr.discard\"}");
                 if(end){
+                    hold(false);speech=false;detector.reset();
                     stream.release();stream=asr.createStream("");gate=new TurnGate();partial="";
                 }
             }
@@ -166,24 +178,35 @@ final class LocalSpeech {
                 home.event("{\"type\":\"audio\"}");
             }
             for(int i=0;i<x.length&&g==generation;){
-                int n=player.write(x,i,Math.min(hz/25,x.length-i),AudioTrack.WRITE_BLOCKING);
+                if(held){Thread.sleep(8);continue;}
+                int n=player.write(x,i,Math.min(hz/25,x.length-i),AudioTrack.WRITE_NON_BLOCKING);
+                if(n==0){Thread.sleep(6);continue;}
                 if(n<=0)break;
                 remember(x,i,n,hz);i+=n;tail=SystemClock.elapsedRealtime()+500;
             }
             long until=SystemClock.elapsedRealtime()+800;
-            while(g==generation&&player.getPlaybackHeadPosition()<x.length&&SystemClock.elapsedRealtime()<until)Thread.sleep(10);
+            while(g==generation&&player.getPlaybackHeadPosition()<x.length&&SystemClock.elapsedRealtime()<until){
+                if(held)until=SystemClock.elapsedRealtime()+800;
+                Thread.sleep(10);
+            }
         }catch(Exception ex){if(g==generation)home.info("朗读失败，文字仍可查看");}
         finally{
-            synchronized(this){if(track==player)track=null;}
+            synchronized(this){if(track==player){track=null;held=false;}}
             if(player!=null)player.release();
         }
+    }
+    // Pause on probable near-end speech, without discarding queued sound or canceling inference.
+    synchronized void hold(boolean pause){
+        if(held==pause||track==null)return;
+        if(pause)track.pause();else track.play();
+        held=pause;
     }
     synchronized void volume(float gain){if(track!=null)track.setVolume(gain);}
     synchronized boolean cancel(){return cancel(true);}
     synchronized boolean cancel(boolean notify){
         boolean active=!pending.isEmpty();
         if(notify&&active&&Link.live!=null&&Link.live.cloudReady())Link.live.cloudSend("{\"type\":\"interrupt\"}");
-        generation++;pending="";buffer.setLength(0);
+        generation++;held=false;pending="";buffer.setLength(0);
         if(track!=null){track.pause();track.flush();}
         return active;
     }
@@ -194,7 +217,7 @@ final class LocalSpeech {
     }
     void close(){
         stop();input.execute(()->{
-            if(asr!=null)asr.release();
+            if(asr!=null)asr.release();if(detector!=null)detector.release();
             output.execute(()->{playback.shutdown();if(tts!=null)tts.release();});output.shutdown();
         });input.shutdown();
     }
