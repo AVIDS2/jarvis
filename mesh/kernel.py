@@ -1,0 +1,277 @@
+"""Single owner (VPS event loop) of per-pair capabilities, plans and receipts."""
+import datetime as dt
+import json
+import math
+import os
+import re
+import secrets
+import shutil
+import statistics
+import time
+from zoneinfo import ZoneInfo
+
+# name, label, execution sites, short input contract. No client-provided executable code.
+CATALOG = {
+    'health': ('多端体检','vps pc x3 phone',''),
+    'pc': ('电脑资源','pc',''),
+    'x3': ('开发板温度与负载','x3',''),
+    'phone': ('手机电量与空间','phone',''),
+    'vps': ('服务器负载','vps',''),
+    'inbox': ('发送到电脑收件箱','pc','发给电脑的纯文本，最多 180 字'),
+    'workspace': ('工作区统计','pc',''),
+    'briefing': ('今日简报','vps',''),
+    'clock': ('世界时钟','vps',''),
+    'date': ('日期倒数','vps','日期，如 2027-01-01'),
+    'stats': ('数据分析','vps','用空格分隔数字，如 8 12 15'),
+    'convert': ('单位换算','vps','如 32 C F、10 km mi、256 MB GB'),
+    'reminders': ('待办清单','vps',''),
+    'search': ('查找记忆','vps','输入要查找的文字'),
+    'note': ('随手记','vps','要保存的内容'),
+    'timer': ('计时提醒','vps','分钟数和内容，如 25 起身走动'),
+    'focus': ('专注 25 分钟','vps',''),
+}
+PRIVATE={'note','timer','focus','search','reminders'}
+WRITE={'note','timer','focus','inbox'}
+REMOTE={'pc','workspace','x3','inbox'}
+ACTIVE=('queued','running','confirm')
+TERMINALS={'pc':'电脑','x3':'X3','phone':'手机','vps':'VPS'}
+def local_time():
+    return dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+
+def direct_answer(text,allowed):
+    """Only match complete, unambiguous clock/calendar questions in Beijing time."""
+    if 'clock' not in allowed:return None
+    q=re.sub(r'[\s，。！？,!?]+','',text)
+    q=re.sub(r'^(?:请问|请告诉我|帮我查一下|告诉我)?(?:现在)?','',q)
+    now=local_time()
+    if re.fullmatch(r'(?:的?北京时间(?:是多少|是什么|是几点(?:钟)?了?)?|(?:是)?几点(?:钟)?了?|是什么时间|是啥时间)',q):
+        return f'现在是北京时间{now.hour}点{str(now.minute)+"分" if now.minute else "整"}。'
+    if re.fullmatch(r'今天(?:是)?(?:几月几号|几号|星期几|周几|什么日期)',q):
+        return f'今天是{now.month}月{now.day}日，星期{"一二三四五六日"[now.weekday()]}。'
+    return None
+
+def compute(kind,arg,notes):
+    now=local_time()
+    if kind=='clock':
+        return ' · '.join(city+' '+now.astimezone(ZoneInfo(zone)).strftime('%m-%d %H:%M')
+            for city,zone in [('北京','Asia/Shanghai'),('东京','Asia/Tokyo'),('伦敦','Europe/London'),
+                              ('纽约','America/New_York'),('洛杉矶','America/Los_Angeles')])
+    if kind=='date':
+        days=(dt.date.fromisoformat(arg)-now.date()).days
+        return f'{arg} 已过去 {-days} 天' if days<0 else f'距 {arg} 还有 {days} 天'
+    if kind=='stats':
+        values=[float(v) for v in re.split(r'[\s,，]+',arg)]
+        if not values or any(not math.isfinite(v) or abs(v)>1e15 for v in values):raise ValueError()
+        return (f'{len(values)} 项 · 总和 {sum(values):.6g} · 平均 {statistics.mean(values):.6g} · '
+                f'中位数 {statistics.median(values):.6g} · 范围 {min(values):.6g} 至 {max(values):.6g}')
+    if kind=='convert':
+        raw,a,b=arg.lower().split()
+        n=float(raw)
+        if not math.isfinite(n) or abs(n)>1e15:raise ValueError()
+        groups=[dict(m=1,km=1000,mi=1609.344,ft=.3048,cm=.01),dict(g=1,kg=1000,lb=453.59237),
+                dict(kb=1,mb=1024,gb=1048576,tb=1073741824)]
+        if a=='c' and b=='f':result=n*1.8+32
+        elif a=='f' and b=='c':result=(n-32)/1.8
+        else:
+            group=next((g for g in groups if a in g and b in g),None)
+            if not group:raise ValueError()
+            result=n*group[a]/group[b]
+        return f'{n:g} {a} = {result:.7g} {b}'
+    if kind=='search':
+        return ' · '.join([n['text'] for n in notes if arg.casefold() in n['text'].casefold()][:4])[:520] or '没有匹配记录'
+    if kind in ('reminders','briefing'):
+        pending=sorted((n for n in notes if n['due'] and not n['ack']),key=lambda n:n['due'])
+        prefix=now.strftime('%Y-%m-%d %H:%M')+f' · {len(pending)} 项待办' if kind=='briefing' else '待办'
+        return (prefix+' · '+('；'.join(dt.datetime.fromtimestamp(n['due'],now.tzinfo).strftime('%m-%d %H:%M ')+n['text']
+                                       for n in pending[:5]) or '暂无提醒'))[:520]
+    if kind in ('health','vps'):
+        free=shutil.disk_usage('.').free/2**30
+        load=os.getloadavg()[0] if hasattr(os,'getloadavg') else None
+        return f'可用空间 {free:.1f} GiB'+(f' · 1 分钟负载 {load:.2f}' if load is not None else '')
+    raise ValueError()
+
+class Kernel:
+    def __init__(self,store):
+        self.store=store
+        self.db=store.db
+        self.db.executescript("""
+        CREATE TABLE IF NOT EXISTS controls(
+          k TEXT PRIMARY KEY REFERENCES phones ON DELETE CASCADE,fleet INTEGER,disabled TEXT);
+        CREATE TABLE IF NOT EXISTS jobs(
+          k TEXT REFERENCES phones ON DELETE CASCADE,id TEXT,nonce TEXT,payload TEXT,
+          PRIMARY KEY(k,id),UNIQUE(k,nonce));
+        """)
+        self.online={}
+
+    def configure(self,k,fleet):
+        self.db.execute('INSERT OR IGNORE INTO controls VALUES(?,?,?)',(k,int(fleet is True),'["phone"]'))
+
+    def catalog(self,k):
+        g=self.store.grant(k)
+        row=self.db.execute('SELECT * FROM controls WHERE k=?',(k,)).fetchone()
+        disabled=json.loads(row['disabled']) if row else ['phone']
+        items=[]
+        for key,(name,sites,hint) in CATALOG.items():
+            locked=(key in REMOTE and not (row and row['fleet'])) or (key in PRIVATE and not g['shared'])
+            items.append(dict(key=key,name=name,sites=sites,hint=hint,enabled=not locked and key not in disabled,
+                              locked=locked,confirm=key in WRITE))
+        return items
+
+    def allowed(self,k):
+        return {i['key'] for i in self.catalog(k) if i['enabled']}
+
+    def jobs(self,k):
+        return [json.loads(r[0]) for r in self.db.execute(
+            'SELECT payload FROM jobs WHERE k=? ORDER BY rowid DESC LIMIT 32',(k,))]
+
+    def save(self,k,job):
+        self.db.execute('UPDATE jobs SET payload=? WHERE k=? AND id=?',
+                        (json.dumps(job,ensure_ascii=False),k,job['id']))
+
+    def view(self,job):
+        return {**{n:job[n] for n in ('id','kind','name','state','created','arg','result','origin')},
+                'steps':[{n:s[n] for n in ('site','state','text','attempt')} for s in job['steps']]}
+
+    def snapshot(self,k):
+        self.tick(k)
+        now=time.time()
+        return dict(plugins=self.catalog(k),jobs=[self.view(j) for j in sorted(self.jobs(k),key=lambda j:j['state'] not in ACTIVE)[:16]],
+                    online=['vps']+[s for s in ('pc','phone','x3') if now-self.online.get((k,s),0)<35])
+
+    def submit(self,k,m,origin):
+        kind=m['kind']
+        allowed=self.allowed(k)
+        if kind not in allowed:raise ValueError()
+        arg=m.get('arg','').strip()
+        name,sites,hint=CATALOG[kind]
+        if len(arg)>180 or not arg.isprintable() or bool(arg)!=bool(hint):raise ValueError()
+        nonce=m['nonce']
+        if not re.fullmatch('[a-zA-Z0-9_-]{8,72}',nonce):raise ValueError()
+        prior=self.db.execute('SELECT payload FROM jobs WHERE k=? AND nonce=?',(k,nonce)).fetchone()
+        if prior:
+            job=json.loads(prior[0])
+            if (kind,arg)!=(job['kind'],job['arg']):raise ValueError()
+            return job
+        now=int(time.time())
+        jobs=self.jobs(k)
+        if sum(j['state'] in ACTIVE for j in jobs)>=6 or sum(now-j['created']<60 for j in jobs)>=15:
+            raise ValueError()
+        if kind=='timer':
+            mins,body=arg.split(maxsplit=1)
+            if not mins.isdecimal() or not 1<=int(mins)<=525600 or not body.strip():raise ValueError()
+        selected=[v for v in sites.split() if kind!='health' or v in allowed]
+        if not selected:raise ValueError()
+        job=dict(id=secrets.token_hex(10),kind=kind,name=name,arg=arg,created=now,origin=origin,
+                 state='confirm' if kind in WRITE else 'queued',result='',steps=[])
+        for site in selected:
+            s=dict(site=site,state='queued',text='',attempt=0)
+            if site=='vps' and kind not in WRITE:
+                notes=self.store.state(k)['notes'] if kind in ('briefing','search','reminders') else []
+                s.update(state='done',attempt=1,text=compute(kind,arg,notes))
+            job['steps'].append(s)
+        self.finish(job)
+        self.db.execute('INSERT INTO jobs VALUES(?,?,?,?)',(k,job['id'],nonce,json.dumps(job,ensure_ascii=False)))
+        for old in [j for j in jobs if j['state'] not in ACTIVE][15:]:
+            self.db.execute('DELETE FROM jobs WHERE k=? AND id=?',(k,old['id']))
+        return job
+
+    def finish(self,j):
+        if j['state']!='confirm' and all(s['state'] in ('done','failed') for s in j['steps']):
+            good=[s for s in j['steps'] if s['state']=='done']
+            j['state']='done' if len(good)==len(j['steps']) else 'partial' if good else 'failed'
+            j['result']='；'.join((TERMINALS[s['site']]+' · ' if len(j['steps'])>1 else '')+s['text'] for s in j['steps'])
+
+    def tick(self,k):
+        with self.db:
+            for j in self.jobs(k):
+                if j['state'] not in ACTIVE:continue
+                prior=[s['state'] for s in j['steps']]
+                age=time.time()-j['created']
+                if j['state']=='confirm':
+                    if age>600:self.cancel(j,'确认已过期')
+                else:
+                    for s in j['steps']:
+                        if s['state'] not in ACTIVE:continue
+                        if age>300 or (j['kind']=='health' and age>28):
+                            s.update(state='failed',text='终端未及时响应')
+                        elif s['state']=='running' and time.time()>s['until']:
+                            if s['attempt']>=3:s.update(state='failed',text='超时，请重试')
+                            else:s.update(state='queued')
+                    self.finish(j)
+                if prior!=[s['state'] for s in j['steps']]:self.save(k,j)
+
+    @staticmethod
+    def cancel(j,why):
+        j.update(state='cancelled',result=why)
+        for s in j['steps']:
+            if s['state'] in ACTIVE:s.update(state='cancelled')
+
+    def act(self,k,m,origin):
+        self.tick(k)
+        with self.db:
+            op=m['op']
+            if op=='list':return None
+            if op=='run':return self.submit(k,m,origin)
+            if op=='toggle':
+                key=m['kind']
+                if type(m['enabled']) is not bool:raise ValueError()
+                plugin=next(i for i in self.catalog(k) if i['key']==key) if key in CATALOG else None
+                if not plugin or plugin['locked'] or key=='phone' and origin!='phone':raise ValueError()
+                self.configure(k,False)
+                disabled=set(json.loads(self.db.execute('SELECT disabled FROM controls WHERE k=?',(k,)).fetchone()[0]))
+                if m['enabled']:disabled.discard(key)
+                else:
+                    disabled.add(key)
+                    for j in self.jobs(k):
+                        if j['state'] in ACTIVE and (j['kind']==key or (j['kind']=='health' and any(s['site']==key for s in j['steps']))):
+                            self.cancel(j,'插件已停用')
+                            self.save(k,j)
+                self.db.execute('UPDATE controls SET disabled=? WHERE k=?',(json.dumps(sorted(disabled)),k))
+                return None
+            j=next((j for j in self.jobs(k) if j['id']==m['id']),None)
+            if not j:raise ValueError()
+            if op=='retry' and j['state'] in ('cancelled','failed','partial'):
+                return self.submit(k,dict(kind=j['kind'],arg=j['arg'],nonce=m['nonce']),origin)
+            if op=='cancel' and j['state'] in ACTIVE:self.cancel(j,'已取消')
+            elif op=='approve' and j['state']=='confirm' and j['kind']=='inbox' and 'inbox' in self.allowed(k):
+                j.update(state='queued',created=int(time.time()))
+            elif op=='approve' and j['state']=='confirm' and j['kind'] in self.allowed(k):
+                minutes,text=0,j['arg']
+                if j['kind']=='timer':minutes,text=text.split(maxsplit=1)
+                if j['kind']=='focus':minutes,text=25,'专注时间结束，休息一下'
+                self.store.edit(k,dict(type='save',minutes=int(minutes),text=text),commit=False)
+                j.update(state='done',result=f'已设定 {minutes} 分钟提醒' if minutes else '已保存笔记')
+                j['steps'][0].update(state='done',text=j['result'],attempt=1)
+            else:raise ValueError()
+            self.save(k,j)
+            return j
+
+    def work(self,k,worker,receipt=None):
+        self.store.grant(k)
+        if worker not in ('pc','phone'):raise ValueError()
+        if worker=='pc' and not self.db.execute('SELECT 1 FROM controls WHERE k=? AND fleet=1',(k,)).fetchone():raise ValueError()
+        self.online[k,worker]=time.time()
+        self.tick(k)
+        sites=('pc','x3') if worker=='pc' else ('phone',)
+        with self.db:
+            for j in reversed(self.jobs(k)):
+                if j['state'] not in ('queued','running'):continue
+                for s in j['steps']:
+                    if s['site'] not in sites:continue
+                    if receipt and s['state']=='running' and receipt.get('ticket')==s['ticket']:
+                        text=receipt['text']
+                        if not isinstance(text,str) or not text.isprintable() or not 0<len(text)<=180:raise ValueError()
+                        ok=receipt.get('ok') is True
+                        s.update(text=text,state='done' if ok else 'failed')
+                        if ok:self.online[k,s['site']]=time.time()
+                        self.finish(j)
+                        self.save(k,j)
+                        return
+                    if not receipt and s['state']=='queued':
+                        s.update(ticket=secrets.token_hex(16),until=time.time()+18,attempt=s['attempt']+1,state='running')
+                        j['state']='running'
+                        self.save(k,j)
+                        task=dict(ticket=s['ticket'],site=s['site'],kind=j['kind'])
+                        if j['kind']=='inbox':task.update(content=j['arg'],id=j['id'])
+                        return task
+        return None

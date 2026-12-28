@@ -7,7 +7,7 @@ import zipfile
 root = Path(__file__).resolve().parents[1]
 out = Path(sys.argv[1]).resolve()
 apk = Path(sys.argv[2]).resolve()
-prefix = 'Jarvis-0.5.0'
+prefix = 'Jarvis-0.6.0'
 resources = out / (prefix+'-Resources.zip')
 exe = out / (prefix+'-Windows-x64.exe')
 mesh = out / (prefix+'-Mesh.zip')
@@ -33,11 +33,11 @@ with zipfile.ZipFile(apk) as z:
         raise ValueError("Unexpected visualizer")
 with zipfile.ZipFile(resources) as src, zipfile.ZipFile(mesh,'w',zipfile.ZIP_DEFLATED) as z:
     for name in src.namelist():
-        if name.startswith('jarvis/mesh/') or name in ('jarvis/auto-mobile.ps1','jarvis/agent-bridge/model-hub.mjs','jarvis/agent-bridge/portable-tools.mjs','jarvis/setup-mobile.ps1','jarvis/start-mobile.cmd','jarvis/LICENSE','jarvis/THIRD_PARTY_NOTICES.md'):
+        if name.startswith('jarvis/mesh/') or name in ('jarvis/distribution/SILERO-LICENSE','jarvis/auto-mobile.ps1','jarvis/agent-bridge/model-hub.mjs','jarvis/agent-bridge/portable-tools.mjs','jarvis/setup-mobile.ps1','jarvis/start-mobile.cmd','jarvis/LICENSE','jarvis/THIRD_PARTY_NOTICES.md'):
             z.writestr(name,src.read(name))
 with zipfile.ZipFile(mesh) as z:
     if z.testzip() or not all('jarvis/'+f in z.namelist() for f in (
-            'mesh/android/Home.java','mesh/android/VoiceModels.java','mesh/memory_sync.py',
+            'distribution/SILERO-LICENSE','mesh/kernel.py','mesh/terminal.py','mesh/android/Home.java','mesh/android/VoiceModels.java','mesh/memory_sync.py',
             'agent-bridge/model-hub.mjs','agent-bridge/portable-tools.mjs','auto-mobile.ps1')):
         raise ValueError("Incomplete mesh source")
 phone.write_bytes(apk.read_bytes())

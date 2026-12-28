@@ -95,7 +95,15 @@ async function stream(profile,messages,emit,signal,probe,context={}){
       answer="我查一下。";
       emit({delta:answer});
     }
-    history.push(message,...calls.map(call=>executePortable(call,context)));
+    history.push(message);
+    for(const call of calls){
+      if(!context.invoke){history.push(executePortable(call,context));continue;}
+      const valid=tools.some(t=>t.name===call.name)&&Object.keys(call.arguments??{}).every(k=>k==="arg");
+      const response=valid?await context.invoke({kind:call.name.slice(7),arg:call.arguments?.arg??""}):{error:true};
+      history.push({role:"toolResult",toolCallId:call.id,toolName:call.name,
+        content:[{type:"text",text:JSON.stringify(response.data??"插件不可用或参数有误")}],
+        isError:!!response.error,timestamp:Date.now()});
+    }
   }
   if(!answer.trim()||signal.aborted)throw Error();
   return answer;
@@ -130,16 +138,25 @@ async function run(scope,m,emit,signal){
   return describe(profile);
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
-  const active=new Map();
+  const active=new Map(),waiting=new Map();
   createInterface({input:process.stdin}).on("line",async line=>{
     const {id,scope,m}=JSON.parse(line);
+    if(m.type==="receipt"){waiting.get(id)?.(m);return;}
     if(m.type==="cancel"){active.get(id)?.abort();return;}
     const abort=new AbortController();active.set(id,abort);
     const respond=result=>process.stdout.write(JSON.stringify({id,...result})+"\n");
+    const signal=AbortSignal.any([abort.signal,AbortSignal.timeout(m.type==="chat"?45000:18000)]);
+    if(service&&m.type==="chat"&&Array.isArray(m.plugins))m.invoke=invoke=>new Promise((resolve,reject)=>{
+      const fail=()=>reject(Error("Cancelled"));
+      signal.throwIfAborted();
+      signal.addEventListener("abort",fail,{once:true});
+      waiting.set(id,result=>{waiting.delete(id);signal.removeEventListener("abort",fail);resolve(result);});
+      respond({invoke});
+    });
     try{
-      const data=await run(scope,m,respond,AbortSignal.any([abort.signal,AbortSignal.timeout(m.type==="chat"?45000:18000)]));
+      const data=await run(scope,m,respond,signal);
       respond({data,ok:true});
     }catch{respond({ok:false});}
-    finally{active.delete(id);}
+    finally{active.delete(id);waiting.delete(id);}
   });
 }

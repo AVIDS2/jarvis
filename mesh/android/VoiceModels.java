@@ -11,12 +11,13 @@ import org.apache.tools.bzip2.CBZip2InputStream;
 
 final class VoiceModels {
     static final String ASR="sherpa-onnx-streaming-zipformer-multi-zh-hans-int8-2023-12-13";
+    static final String FINAL="sherpa-onnx-paraformer-zh-small-2024-03-09";
     static final String TTS="vits-icefall-zh-aishell3";
     static final String SUFFIX="-epoch-20-avg-1-chunk-16-left-128";
     final File dir;
     final Context ctx;
     VoiceModels(Context c){ctx=c;dir=new File(c.getFilesDir(),"voice-1");}
-    boolean installed(){return new File(dir,"complete").isFile();}
+    boolean installed(){return new File(dir,"complete-v6").isFile();}
     boolean bundled() {
         try(ZipFile z=new ZipFile(ctx.getPackageCodePath())){return z.getEntry(ASR+".tar.bz2")!=null;}
         catch(IOException e){return false;}
@@ -87,7 +88,9 @@ final class VoiceModels {
                 "encoder"+SUFFIX+".int8.onnx","decoder"+SUFFIX+".onnx","joiner"+SUFFIX+".int8.onnx","tokens.txt");
             prepare(TTS,"tts-models","ab468db3a3308cdd861495e0db2f25d79418a0c00639f74944c7cdf5dd8c6ec1",31559701,
                 "model.onnx","tokens.txt","lexicon.txt","number.fst","date.fst","phone.fst");
-            new File(dir,"complete").createNewFile();
+            prepare(FINAL,"asr-models","da92b3db5218c5be53aad53e57d1b6e63e7fc98a0e054fbdd6dbe18e9c6b1450",77920048,
+                "model.int8.onnx","tokens.txt");
+            new File(dir,"complete-v6").createNewFile();
         }
     }
     Vad detector() throws IOException {
@@ -104,7 +107,7 @@ final class VoiceModels {
         }
         SileroVadModelConfig model=new SileroVadModelConfig();
         model.setModel(path.getPath());model.setWindowSize(512);
-        model.setMinSpeechDuration(.128f);model.setMinSilenceDuration(.22f);model.setThreshold(.58f);
+        model.setMinSpeechDuration(.128f);model.setMinSilenceDuration(.16f);model.setThreshold(.58f);
         VadModelConfig cfg=new VadModelConfig();
         cfg.setSampleRate(16000);cfg.setNumThreads(1);cfg.setSileroVadModelConfig(model);
         return new Vad(null,cfg);
@@ -120,6 +123,24 @@ final class VoiceModels {
         OnlineRecognizerConfig cfg=new OnlineRecognizerConfig();
         cfg.setModelConfig(mc);cfg.setEnableEndpoint(false);
         return new OnlineRecognizer(null,cfg);
+    }
+    OfflineRecognizer finalRecognizer(){
+        String path=new File(dir,FINAL)+"/";
+        OfflineParaformerModelConfig para=new OfflineParaformerModelConfig();
+        para.setModel(path+"model.int8.onnx");
+        OfflineModelConfig model=new OfflineModelConfig();
+        model.setParaformer(para);model.setTokens(path+"tokens.txt");model.setNumThreads(2);
+        OfflineRecognizerConfig cfg=new OfflineRecognizerConfig();cfg.setModelConfig(model);
+        return new OfflineRecognizer(null,cfg);
+    }
+    static String finalizeSpeech(OfflineRecognizer recognizer,float[] data,int length,String fallback){
+        OfflineStream stream=recognizer.createStream();
+        try{
+            stream.acceptWaveform(Arrays.copyOf(data,length),16000);
+            recognizer.decode(stream);
+            String text=recognizer.getResult(stream).getText().trim();
+            return text.isEmpty()?fallback:text;
+        }finally{stream.release();}
     }
     OfflineTts synthesizer(){
         String path=new File(dir,TTS)+"/";

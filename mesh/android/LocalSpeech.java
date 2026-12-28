@@ -22,6 +22,7 @@ final class LocalSpeech {
     private Vad detector;
     private OfflineTts tts;
     private OnlineRecognizer asr;
+    private OfflineRecognizer finalAsr;
     private final StringBuilder buffer=new StringBuilder();
     LocalSpeech(Home h){home=h;}
     void listen(){
@@ -30,7 +31,7 @@ final class LocalSpeech {
         VoiceModels models=new VoiceModels(home);
         if(!models.installed()&&!models.bundled()){
             new android.app.AlertDialog.Builder(home).setTitle("启用手机实时语音")
-                .setMessage("从 GitHub 下载约 94 MB 中文模型。录音和合成留在手机上，识别后的文字发送至随身服务推理。")
+                .setMessage("从 GitHub 下载最多约 172 MB 中文模型。录音和合成留在手机上，识别后的文字发送至随身服务推理。")
                 .setPositiveButton("下载并开启",(d,w)->begin(models)).setNegativeButton("取消",null).show();
         }else begin(models);
     }
@@ -51,6 +52,7 @@ final class LocalSpeech {
             if(detector==null)detector=models.detector();
             detector.reset();
             if(asr==null)asr=models.recognizer();
+            if(finalAsr==null)finalAsr=models.finalRecognizer();
             if(tts==null)tts=models.synthesizer();
             if(id!=session)return;
             mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,16,2,
@@ -65,11 +67,13 @@ final class LocalSpeech {
                 home.event("{\"type\":\"mic\",\"active\":true}");
             }
             short[] raw=new short[320];float[] pcm=new float[320];
+            float[] utterance=new float[320000];int offset=0;
             stream=asr.createStream("");
             TurnGate gate=new TurnGate();String partial="";int count=0,afterSpeech=0;boolean speech=false;
             while(id==session&&Link.visible){
                 if(mic.read(raw,0,raw.length)!=raw.length)throw new IllegalStateException();
                 for(int i=0;i<pcm.length;i++)pcm[i]=raw[i]/32768f;
+                System.arraycopy(pcm,0,utterance,offset,pcm.length);offset+=pcm.length;
                 detector.acceptWaveform(pcm);
                 while(!detector.empty())detector.pop();
                 boolean detected=detector.isSpeechDetected();
@@ -79,18 +83,18 @@ final class LocalSpeech {
                 gate.feed(pcm,playing,playing&&correlated(pcm));
                 if(playing&&detected&&gate.probableSpeech())hold(true);
                 stream.acceptWaveform(pcm,16000);
-                // Silero already observes 220 ms of silence. Bound the wait in a noisy room.
-                boolean end=(gate.end()||afterSpeech>=8)&&gate.finish(afterSpeech,asr.getResult(stream).getText());
-                if(end)stream.acceptWaveform(new float[9600],16000);
+                // Silero includes 160 ms of trailing silence.
                 while(asr.isReady(stream))asr.decode(stream);
+                boolean end=(gate.end()||afterSpeech>=7)&&gate.finish(afterSpeech,asr.getResult(stream).getText());
                 if(!end&&++count%4!=0)continue;
                 String text=asr.getResult(stream).getText().trim();
+                if(end&&speech)text=VoiceModels.finalizeSpeech(finalAsr,utterance,offset,text);
                 if(speech&&(gate.accept(text,reference,end)||end&&!partial.isEmpty()&&!text.isEmpty())){
                     deliver(id,text,end,!text.equals(partial));
                     partial=text;
                 }else if(end&&!partial.isEmpty())home.event("{\"type\":\"asr.discard\"}");
                 if(end){
-                    hold(false);speech=false;detector.reset();
+                    offset=0;hold(false);speech=false;detector.reset();
                     stream.release();stream=asr.createStream("");gate=new TurnGate();partial="";
                 }
             }
@@ -123,7 +127,7 @@ final class LocalSpeech {
         int cut=0;
         for(int i=0;i<buffer.length();i++){
             char c=buffer.charAt(i);
-            if("。！？；\n!?".indexOf(c)>=0||i-cut>=6&&"，,：".indexOf(c)>=0||i-cut>=26||last&&i==buffer.length()-1){
+            if("。！？；\n!?".indexOf(c)>=0||i-cut>=4&&"，,：".indexOf(c)>=0||i-cut>=26||last&&i==buffer.length()-1){
                 String part=buffer.substring(cut,i+1).replaceAll("[\u0060*_#>~]","").trim();
                 cut=i+1;
                 if(!TurnGate.clean(part).isEmpty())output.execute(()->synthesize(g,part));
@@ -200,7 +204,7 @@ final class LocalSpeech {
     }
     void close(){
         stop();input.execute(()->{
-            if(asr!=null)asr.release();if(detector!=null)detector.release();
+            if(asr!=null)asr.release();if(finalAsr!=null)finalAsr.release();if(detector!=null)detector.release();
             output.execute(()->{playback.shutdown();if(tts!=null)tts.release();});output.shutdown();
         });input.shutdown();
     }

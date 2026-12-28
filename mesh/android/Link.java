@@ -113,6 +113,11 @@ public class Link extends Service {
     void route(String raw){
         try{
             String type=new JSONObject(raw).getString("type");
+            if("kernel".equals(type)){
+                JSONObject request=new JSONObject(raw);
+                if("toggle".equals(request.optString("op"))&&"phone".equals(request.optString("kind")))
+                    prefs.edit().putBoolean("telemetry",request.getBoolean("enabled")).apply();
+            }
             if("interrupt".equals(type)){
 
                 silence();
@@ -157,6 +162,7 @@ public class Link extends Service {
                 devices.put(new JSONObject().put("name","Android").put("online",true));
                 s.put("devices",devices);
                 if(backup!=null){
+                    s.put("kernel",backup.optJSONObject("kernel"));
                     s.put("notes",backup.getJSONArray("notes")).put("alerts",backup.getJSONArray("alerts"));
                     env.put("destination","inbox");
                     alerts(s);
@@ -188,7 +194,7 @@ public class Link extends Service {
                             String line=outbox.poll(250,TimeUnit.MILLISECONDS);
                             if(line!=null)w.println(line);
                             long now=SystemClock.elapsedRealtime();
-                            if(now>=next){w.println("{\"type\":\"poll\"}");next=now+(visible?5000:15000);}
+                            if(now>=next){w.println("{\"type\":\"device\"}");next=now+(visible?2500:12000);}
                             if(w.checkError())break;
                         }
                     }catch(InterruptedException ignored){}finally{try{s.close();}catch(Exception ignored){}}
@@ -201,6 +207,22 @@ public class Link extends Service {
                         JSONObject e=new JSONObject(line);
                         switch(e.getString("type")){
                             case "revoked":revoked();return;
+                            case "work":
+                                if("phone".equals(e.optString("site"))&&Arrays.asList("health","phone").contains(e.optString("kind"))){
+                                    JSONObject receipt=new JSONObject().put("ticket",e.getString("ticket"));
+                                    boolean enabled=prefs.getBoolean("telemetry",false);
+                                    String result="请在手机插件页启用设备信息";
+                                    if(enabled){
+                                        BatteryManager power=getSystemService(BatteryManager.class);
+                                        int level=power.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+                                        long space=new StatFs(getFilesDir().getPath()).getAvailableBytes();
+                                        result=String.format(Locale.CHINA,"电量 %s%s · 剩余空间 %.1f GiB",
+                                            level>=0&&level<=100?level+"%":"未知",power.isCharging()?"（充电中）":"",space/1073741824.0);
+                                    }
+                                    receipt.put("ok",enabled).put("text",result);
+                                    cloudSend(new JSONObject().put("type","device").put("receipt",receipt).toString());
+                                }
+                                continue;
                             case "cloud":cloud=e;delay=1;render();continue;
                             case "assistant.delta":case "assistant.completed":
                                 Home current=screen;

@@ -536,7 +536,11 @@ async function createSessionEntry(sessionManager) {
     .length;
   // The standalone agent runtime starts fully capable even when no Web client
   // is connected. A UI preset may narrow built-ins later, but never extensions.
-  entry.session.setActiveToolsByName(entry.session.getAllTools().map((tool) => tool.name));
+  const directory=resolve(DATA_ROOT,"tool-controls");
+  mkdirSync(directory,{recursive:true});
+  entry.controls=resolve(directory,encodeURIComponent(entry.sessionManager.getSessionId())+".json");
+  entry.disabled=new Set(existsSync(entry.controls)?JSON.parse(readFileSync(entry.controls,"utf8")):[]);
+  entry.session.setActiveToolsByName(entry.session.getAllTools().map(t=>t.name).filter(n=>!entry.disabled.has(n)));
   entry.unsubscribeEvents = created.session.subscribe((event) => publishSessionEvent(entry, event));
   entry.unsubscribeTaskEvents = entry.eventBus.on(TASK_EVENT_CHANNEL, (event) => recordTaskEvent(entry, event));
   return entry;
@@ -947,7 +951,7 @@ function setSessionTools(entry, requestedNames) {
     .getAllTools()
     .map((tool) => tool.name)
     .filter((name) => !BUILTIN_TOOL_NAMES.has(name));
-  entry.session.setActiveToolsByName([...new Set([...requested, ...extensionNames])]);
+  entry.session.setActiveToolsByName([...new Set([...requested, ...extensionNames])].filter(n=>!entry.disabled.has(n)));
   return sessionTools(entry);
 }
 
@@ -1376,6 +1380,18 @@ const server = createServer(async (req, res) => {
       const entry = await getSession(id);
       if (activeRequests.has(id) || entry.session.isStreaming) {
         return json(res, 409, { error: { message: "session is busy" } });
+      }
+      if(payload.switchTool){
+        if(req.headers.origin || typeof payload.enabled!=="boolean" ||
+            !sessionTools(entry).some(t=>t.name===payload.switchTool))return json(res,400,{error:"Invalid tool"});
+        const names=new Set(entry.session.getActiveToolNames());
+        const disabled=new Set(entry.disabled);
+        if(payload.enabled){names.add(payload.switchTool);disabled.delete(payload.switchTool);}
+        else{names.delete(payload.switchTool);disabled.add(payload.switchTool);}
+        writeFileSync(entry.controls,JSON.stringify([...disabled]));
+        entry.disabled=disabled;
+        entry.session.setActiveToolsByName([...names]);
+        return json(res,200,{tools:sessionTools(entry)});
       }
       return json(res, 200, { tools: setSessionTools(entry, payload.tool_names) });
     }

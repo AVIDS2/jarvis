@@ -35,7 +35,7 @@ try{
   }
  }
  if($PreloadVoice){
-  foreach($archive in 'sherpa-onnx-streaming-zipformer-multi-zh-hans-int8-2023-12-13.tar.bz2','vits-icefall-zh-aishell3.tar.bz2'){
+  foreach($archive in 'sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2','sherpa-onnx-streaming-zipformer-multi-zh-hans-int8-2023-12-13.tar.bz2','vits-icefall-zh-aishell3.tar.bz2'){
    Copy-Item "$cache\$archive" "dex\$archive"
    $libs+=$archive
   }

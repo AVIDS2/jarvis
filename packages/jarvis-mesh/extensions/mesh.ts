@@ -13,6 +13,23 @@ const actions = ["status", "inspect", "sample", "draft", "recall"];
 
 export default function (pi: ExtensionAPI) {
   if (!existsSync(entry) || process.env.JARVIS_MESH_DISABLED === "1") return;
+  const adapter = resolve(root,"mesh/terminal.py");
+  if(existsSync(adapter)){
+    const plugins=["health","pc","x3","phone","workspace","vps","clock","briefing","stats","date","convert","focus","inbox","reminders","search","note","timer","progress"];
+    pi.registerTool({
+      name:"terminal_task",label:"随身任务中心",
+      description:"调用与已配对手机共用的任务中心。health 汇总各端资源，phone 手机电量，pc 电脑资源，x3 板端资源，workspace 工作区统计，vps 服务器，clock 世界时间，briefing 今日简报，stats 空格分隔的数列，date 日期倒数 YYYY-MM-DD，convert 例如 1 km mi，progress 进度。reminders、search 查看授权记忆。inbox 文本收件箱、timer 分钟数和内容、focus 专注、note 笔记只提交待确认请求，不可宣称已完成。",
+      parameters:Type.Object({kind:Type.Union(plugins.map(p=>Type.Literal(p))),arg:Type.Optional(Type.String({maxLength:180}))}),
+      async execute(_id,params,signal){
+        const {kind,arg=""}=params as {kind:string,arg?:string};
+        if(!plugins.includes(kind))throw Error("插件不可用");
+        const {stdout}=await run("python",["-B","-X","utf8",adapter,"agent",kind,arg],{windowsHide:true,signal,timeout:22000,maxBuffer:65536});
+        const data=JSON.parse(stdout);
+        if(data.error)throw Error(data.error);
+        return {content:[{type:"text",text:JSON.stringify(data)}],details:{kind}};
+      }
+    });
+  }
   pi.registerTool({
     name: "mesh_agent",
     label: "跨端智能体",
