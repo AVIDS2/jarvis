@@ -38,18 +38,6 @@ TERMINALS={'pc':'电脑','x3':'X3','phone':'手机','vps':'VPS'}
 def local_time():
     return dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
 
-def direct_answer(text,allowed):
-    """Only match complete, unambiguous clock/calendar questions in Beijing time."""
-    if 'clock' not in allowed:return None
-    q=re.sub(r'[\s，。！？,!?]+','',text)
-    q=re.sub(r'^(?:请问|请告诉我|帮我查一下|告诉我)?(?:现在)?','',q)
-    now=local_time()
-    if re.fullmatch(r'(?:的?北京时间(?:是多少|是什么|是几点(?:钟)?了?)?|(?:是)?几点(?:钟)?了?|是什么时间|是啥时间)',q):
-        return f'现在是北京时间{now.hour}点{str(now.minute)+"分" if now.minute else "整"}。'
-    if re.fullmatch(r'今天(?:是)?(?:几月几号|几号|星期几|周几|什么日期)',q):
-        return f'今天是{now.month}月{now.day}日，星期{"一二三四五六日"[now.weekday()]}。'
-    return None
-
 def compute(kind,arg,notes):
     now=local_time()
     if kind=='clock':

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from standby import Store, digest
-from kernel import compute, direct_answer
+from kernel import compute
 
 
 class Tasks(unittest.TestCase):
@@ -110,12 +110,16 @@ class Tasks(unittest.TestCase):
         self.assertEqual(self.k.jobs(self.a)[0]['state'],'cancelled')
         self.assertNotIn('x3',[s['site'] for s in self.submit('health',nonce='test-third')['steps']])
 
-    def test_inputs_and_fast_path(self):
+    def test_inputs(self):
         for kind,arg in [('stats','nan'),('convert','1 kg km'),('timer','0 出发'),('note','\n'),('date','2027-15-01')]:
             with self.assertRaises(ValueError):self.submit(kind,arg)
         self.assertIn('平均 3',compute('stats','2，4',[]))
         self.assertIn('32 f',compute('convert','0 C F',[]))
-        self.assertIn('北京时间',direct_answer('现在是几点钟了？',{'clock'}))
-        self.assertIsNone(direct_answer('现在几点',set()))
-        self.assertIsNone(direct_answer('纽约现在几点钟',{'clock'}))
-        self.assertIsNone(direct_answer('今天星期几，帮我写封信',{'clock'}))
+
+    def test_legacy_grant_is_restricted(self):
+        self.s.db.execute('DELETE FROM controls WHERE k=?',(self.a,))
+        self.assertNotIn('x3',self.k.allowed(self.a))
+        self.assertNotIn('phone',self.k.allowed(self.a))
+        self.act('toggle',kind='clock',enabled=False)
+        self.assertNotIn('clock',self.k.allowed(self.a))
+        self.assertNotIn('pc',self.k.allowed(self.a))
