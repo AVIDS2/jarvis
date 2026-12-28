@@ -102,7 +102,20 @@ public class Link extends Service {
 
     private volatile Thread secondary;
     private final BlockingQueue<String> outbox=new ArrayBlockingQueue<>(32);
+    final AppAction apps=new AppAction(this);
     boolean cloudReady(){return cloud!=null;}
+    boolean observe(String message){
+        JSONObject state=cloud;
+        if(state==null||!state.optBoolean("shared")||outbox.remainingCapacity()<6)return false;
+        JSONObject kernel=state.optJSONObject("kernel");
+        JSONArray plugins=kernel==null?null:kernel.optJSONArray("plugins");
+        if(plugins==null)return false;
+        for(int i=0;i<plugins.length();i++){
+            JSONObject p=plugins.optJSONObject(i);
+            if(p!=null&&"proactive".equals(p.optString("key"))&&p.optBoolean("enabled"))return outbox.offer(message);
+        }
+        return false;
+    }
     boolean available(){return cloud!=null||connected();}
     boolean remoteVoice(){return !prefs.contains("backup")||(pc!=null&&pc.optBoolean("desktopVoice"));}
     synchronized void startCloud(){
@@ -210,6 +223,9 @@ public class Link extends Service {
                         switch(e.getString("type")){
                             case "revoked":revoked();return;
                             case "work":
+                                if("app".equals(e.optString("kind"))&&"phone".equals(e.optString("site"))){
+                                    apps.dispatch(e);continue;
+                                }
                                 if("phone".equals(e.optString("site"))&&Arrays.asList("health","phone").contains(e.optString("kind"))){
                                     JSONObject receipt=new JSONObject().put("ticket",e.getString("ticket"));
                                     boolean enabled=prefs.getBoolean("telemetry",false);

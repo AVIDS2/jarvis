@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 import qrcode
 import socket
+import sys
 import continuity
 import terminal
 from array import array
@@ -22,6 +23,7 @@ CSRF=secrets.token_urlsafe(32)
 invitations={}
 lock=threading.RLock()
 stop=threading.Event()
+restart_requested=threading.Event()
 pin=''
 def digest(value): return hashlib.sha256(value).hexdigest()
 def identity():
@@ -144,11 +146,36 @@ class Page(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
     def do_POST(self):
         from urllib.parse import parse_qs
-        if self.headers.get('Host')!=ORIGIN[7:] or self.headers.get('Origin')!=ORIGIN: return self.send_error(403)
-        n=int(self.headers.get('Content-Length',0))
-        if not 0<n<4096: return self.send_error(400)
-        data=parse_qs(self.rfile.read(n).decode())
+        trusted=self.headers.get('Host')==ORIGIN[7:] and self.headers.get('Origin')==ORIGIN
+        try:n=int(self.headers.get('Content-Length',0))
+        except ValueError:return self.send_error(400)
+        if not 0<n<4096:return self.send_error(400 if trusted else 403)
+        # Drain a bounded body before rejecting it. Closing with unread bytes can
+        # reset the socket on Windows before a browser receives its 403.
+        self.connection.settimeout(3)
+        try:raw=self.rfile.read(n)
+        except TimeoutError:return self.send_error(408)
+        if not trusted:return self.send_error(403)
+        if len(raw)!=n:return self.send_error(400)
+        try:data=parse_qs(raw.decode(),keep_blank_values=True)
+        except UnicodeError:return self.send_error(400)
         if data.get('csrf')!=[CSRF]: return self.send_error(403)
+        if self.path=='/restart':
+            # Only the local device center can ask this instance to restart.
+            # Never accept executable paths, arguments or an external target.
+            if set(data)!={'csrf','confirm'} or data['confirm']!=['restart']:
+                return self.send_error(400)
+            with lock:
+                if stop.is_set() or restart_requested.is_set():
+                    return self.send_error(409)
+                if not terminal.coding.acquire(blocking=False):
+                    return self.page('<p>正在执行编程任务，请完成后重试。</p><a href="/">返回</a>')
+                try:
+                    self.page('<h2>正在重启本机网关</h2><p>短暂断开后，已配对的设备会自动重连。请稍后刷新设备中心。</p><a href="/">查看连接</a>')
+                    restart_requested.set()
+                finally:
+                    terminal.coding.release()
+            return
         if self.path=='/invite':
             code=invite('voice' in data,'share' in data,data.get('session',[''])[0],'portable' in data and continuity.CERT.exists(),'mem0' in data,'fleet' in data)
             out=io.BytesIO()
@@ -201,7 +228,9 @@ class Page(BaseHTTPRequestHandler):
           '<label><input type=checkbox name=voice> 允许语音、文字和电脑智能体工具</label>'+share_session+
           '<p>只给自己的手机开启语音。授权后可以调用桌面工具，文本和相关记忆会发送给模型服务商。</p>'+
           '<button>生成配对二维码</button></form><form method=post action="/close">'+field+'<button>取消未使用的二维码</button></form>'+
-          phones+'<p><a href="https://127.0.0.1:19443/">管理任务与共享权限 ↗</a></p>')
+          phones+'<p><a href="https://127.0.0.1:19443/">管理任务与共享权限 ↗</a></p>'+
+          '<hr><details><summary>网关维护</summary><p>手机会短暂断开，未使用的二维码会失效。保留设备配对、密钥与开机设置。</p>'+
+          '<form method=post action="/restart">'+field+'<button name=confirm value=restart>重启本机网关</button></form></details>')
     def page(self,body):
         data=('<!doctype html><html lang=zh><meta charset=utf-8><title>Jarvis · 设备中心</title><style>body{background:#0b1017;color:#edf1fa;font:16px/1.65 system-ui;margin:6vh auto;max-width:520px;padding:24px}b,a{color:#74e4ca}p{color:#b3c2d7}label{display:block;padding:6px 0}button{cursor:pointer;border:0;padding:11px 18px;border-radius:20px;background:#85eed3;color:#0d2420;font-weight:bold;margin:6px 0}hr{border:1px solid #24303e}</style><b>JARVIS　/　MESH</b>'+body+'</html>').encode()
         self.send_response(200)
@@ -382,7 +411,8 @@ async def main():
     server=await asyncio.start_server(handle,'127.0.0.1',19445,ssl=identity(),ssl_handshake_timeout=6,limit=16384)
     threading.Thread(target=monitor,daemon=True).start()
     threading.Thread(target=reconcile,daemon=True).start()
-    threading.Thread(target=terminal.serve,args=(stop,),daemon=True).start()
+    worker=threading.Thread(target=terminal.serve,args=(stop,),daemon=True)
+    worker.start()
     panel=ThreadingHTTPServer(('127.0.0.1',19446),Page)
     threading.Thread(target=panel.serve_forever,daemon=True).start()
     print('Device center',ORIGIN,flush=True)
@@ -395,12 +425,27 @@ async def main():
             attach=asyncio.create_task(resume(lambda:board_online,stop))
         try:
             async with server:
-                while not (STATE/'mobile.stop').exists(): await asyncio.sleep(1)
+                while not restart_requested.is_set() and not (STATE/'mobile.stop').exists():
+                    await asyncio.sleep(.5)
         finally:
             stop.set()
             if attach: await attach
             panel.shutdown()
+            panel.server_close()
             relay.join(8)
-            (STATE/'mobile.stop').unlink(missing_ok=True)
+            if restart_requested.is_set():
+                # Finish an in-flight poll and any coding job it might have leased.
+                await asyncio.to_thread(worker.join)
+                with terminal.coding:
+                    pass
+            signal=STATE/'mobile.stop'
+            if signal.exists():
+                restart_requested.clear()
+                signal.unlink(missing_ok=True)
 
-if __name__=='__main__': asyncio.run(main())
+def run_gateway():
+    asyncio.run(main())
+    if restart_requested.is_set() and not (STATE/'mobile.stop').exists():
+        os.execv(sys.executable,[sys.executable,'-B',str(Path(__file__).resolve())])
+
+if __name__=='__main__': run_gateway()

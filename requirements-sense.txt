@@ -1,0 +1,4 @@
+rapidocr-onnxruntime==1.4.4
+opencv-python==4.12.0.88
+pypdfium2==5.16.1
+pypdf==7.4.2

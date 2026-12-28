@@ -32,7 +32,7 @@ final class TurnGate {
     // Short prefixes need a little more room for a mid-sentence breath.
     boolean finish(int afterSpeech,String partial){
         if(frames>=1000||frames>=250&&voiced==0)return true;
-        return clean(partial).length()<=3 ? quiet>=31||afterSpeech>=23 : end()||afterSpeech>=3;
+        return clean(partial).length()<=3 ? quiet>=31||afterSpeech>=23 : end()||afterSpeech>=2;
     }
     boolean accept(String text,String ref,boolean last){
         String a=clean(text);
@@ -40,7 +40,7 @@ final class TurnGate {
         stable=!previous.isEmpty()&&a.startsWith(previous)?stable+1:1;
         previous=a;
         if(voiced<7||echoes*2>voiced)return false;
-        if(overlap&&(a.length()<2||voiced<11||echo(text,ref)))return false;
+        if(overlap&&(a.length()<2||voiced<11||a.length()==2&&voiced<16||echo(text,ref)))return false;
         return last||stable>=2&&a.length()>=2;
     }
 }

@@ -20,9 +20,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @SuppressWarnings("deprecation")
 public class Home extends Activity {
+    final Inputs inputs=new Inputs(this);
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);inputs.shared(i);}
     final Drive drive=new Drive(this);
     protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==85&&result==RESULT_OK)inputs.contact(data);
         if(request==Drive.PICK)drive.picked(result,data);
     }
     final LocalSpeech local=new LocalSpeech(this);
@@ -65,6 +68,7 @@ public class Home extends Activity {
         web.loadUrl("https://appassets.androidplatform.net/index.html");
     }
     void refresh(){
+        inputs.shared(getIntent());
         if(prefs.contains("host")){
             event("{\"type\":\"connecting\",\"voice\":"+prefs.getBoolean("voice",false)+"}");
             if(!prefs.getBoolean("paused",false)){
@@ -83,6 +87,7 @@ public class Home extends Activity {
     protected void onResume(){super.onResume();Link.screen=this;Link.visible=true;}
     protected void onPause(){
         local.stop();stopMic();closeCamera();Link.visible=false;
+        if(Link.live!=null)Link.live.apps.armed=null;
         if(Link.live!=null){Link.live.silence();Link.live.offer("{\"type\":\"end\"}");}
         super.onPause();
     }
@@ -148,6 +153,8 @@ public class Home extends Activity {
     }
     public void onRequestPermissionsResult(int id,String[] p,int[] g){
         if(g.length==0||g[0]!=PackageManager.PERMISSION_GRANTED){info("可在系统设置中开启权限");return;}
+        if(id==83)inputs.calendar();
+        if(id==84)inputs.place();
         if(id==1)scanCamera();
         if(id==2)info("麦克风已获授权，请再次点击开始");
     }
@@ -190,6 +197,8 @@ public class Home extends Activity {
                 Link l=Link.live;
                 switch(key){
                     case "volume":if(l!=null)l.volume(Float.parseFloat(arg));break;
+                    case "reviewApp":if(l!=null)l.apps.review(Home.this,arg);break;
+                    case "inputs":inputs.act(arg);break;
                     case "drive":drive.start(arg);break;
                     case "ptt":
                         if(arg.equals("warm")){if(prefs.getBoolean("voice",false))local.warmHold();break;}

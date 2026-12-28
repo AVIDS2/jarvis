@@ -11,7 +11,7 @@ from pathlib import Path
 from getpass import getpass
 import mobile
 from launch import STATE,direct
-from c3_gateway import Stream
+from c3_gateway import Stream,timeline_sink
 
 def session(sock,secret,accept):
     sock.settimeout(12)
@@ -27,6 +27,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('address',type=ipaddress.IPv4Address)
     p.add_argument('--provision',action='store_true')
+    p.add_argument('--timeline',action='store_true')
     args=p.parse_args()
     ip=args.address
     if not ip.is_private or ip.is_loopback or ip.is_unspecified:
@@ -54,6 +55,7 @@ def main():
                 try:
                     client.settimeout(4)
                     with ctx.wrap_socket(client,server_side=True) as s:
-                        session(s,key,direct().call)
+                        send=direct().call
+                        session(s,key,timeline_sink(send) if args.timeline else send)
                 except (OSError,ValueError): pass
 if __name__=='__main__': main()

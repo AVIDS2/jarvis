@@ -205,7 +205,7 @@ export default function desktopTools(pi: ExtensionAPI) {
       "Use only the action that directly matches the user's explicit request; do not infer a desktop action from a keyword or noisy ASR fragment.",
       "open_app launches only the supplied executable name/path through Start-Process; it is not an arbitrary shell.",
       "file_reveal requires an existing local path and opens Explorer; it does not read or modify file contents.",
-      "Reminder data is local JSON and is not a scheduler: list or complete it explicitly; do not claim a notification was delivered.",
+      "Local reminder_add is checked by the running personal desktop every 12 seconds. Never claim delivery without evidence. For recurring, conditional and complex reminders use personal_life and obtain confirmation in the workbench.",
       "Report actual PowerShell, path, clipboard, or reminder errors without silently substituting another action.",
     ],
     parameters,

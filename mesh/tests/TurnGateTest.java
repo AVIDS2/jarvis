@@ -29,6 +29,8 @@ public class TurnGateTest {
         check(!simulate(30,false).accept("",ref,true));
         check(!simulate(30,true).accept("识别出不同的字",ref,true));
         check(!simulate(30,false).accept("上午有一个会议",ref,true));
+        check(!simulate(14,false).accept("嗯嗯",ref,true));
+        check(simulate(19,false).accept("暂停",ref,true));
         TurnGate user=simulate(20,false);
         check(!user.accept("换个",ref,false));
         check(user.accept("换个话题",ref,false));

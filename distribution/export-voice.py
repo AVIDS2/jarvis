@@ -12,7 +12,7 @@ ui = "electron-app/renderer-react/"
 allowed = {
     "LICENSE", "model/vad/silero_vad.onnx", "electron-app/main.js", "electron-app/preload.js",
     "electron-app/package.json", "electron-app/package-lock.json", "electron-app/scripts/start_react.js",
-    "electron-app/speech-settings.cjs", "electron-app/scripts/test-speech-settings.cjs",
+    "electron-app/personal.cjs", "electron-app/speech-settings.cjs", "electron-app/scripts/test-speech-settings.cjs",
     *(ui + f for f in ("components.json", "index.html", "package.json", "package-lock.json",
                       "tsconfig.json", "tsconfig.app.json", "tsconfig.node.json", "vite.config.ts",
                       "public/pcm-capture.js", "public/favicon.svg", ".oxlintrc.json")),

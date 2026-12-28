@@ -11,7 +11,11 @@ import time
 from zoneinfo import ZoneInfo
 
 # name, label, execution sites, short input contract. No client-provided executable code.
+import life
 CATALOG = {
+    'app': ('手机应用操作','phone','手机核对后执行。open|应用名，search|应用名|关键词，browse|应用名|首页/发现/收藏/动态/我的/推荐/订阅/书架/历史/视频/音乐/全部/不切换|下翻页数0-3，web|关键词，map|地点，timer|秒数|标题，calendar|标题，draft|待分享文字。应用名用真实名称，栏目只能选一项。草稿不发送。'),
+    'routine': ('定时和条件计划','vps',life.FORMAT),
+    'context': ('检索多端情境，结果仅作证据','vps','关键词或 最近'),
     'weekly': ('生成近七天项目周报','x3',''),
     'progresslog': ('记录项目进展','x3','本次完成的工作或实验结果'),
     'blocker': ('记录项目阻碍','x3','遇到的问题和需要的帮助'),
@@ -45,13 +49,23 @@ CATALOG = {
     'focus': ('专注 25 分钟','vps',''),
 }
 ARCHIVE={'autoweek','weekly','progresslog','blocker','planlog','clip','lookup','erase','expense','ledger','handoff'}
-PRIVATE=ARCHIVE|{'library','proactive','note','timer','focus','search','reminders'}
-WRITE={'code','autoweek','progresslog','blocker','planlog','clip','erase','expense','handoff','note','timer','focus','inbox'}
+PRIVATE=ARCHIVE|{'app','routine','context','library','proactive','note','timer','focus','search','reminders'}
+WRITE={'app','routine','code','autoweek','progresslog','blocker','planlog','clip','erase','expense','handoff','note','timer','focus','inbox'}
 REMOTE=ARCHIVE|{'code','pc','workspace','x3','inbox'}
 ACTIVE=('queued','running','confirm')
 TERMINALS={'pc':'电脑','x3':'X3','phone':'手机','vps':'VPS'}
 def local_time():
     return dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+
+def app_plan(arg):
+    parts=arg.split('|')
+    op=parts[0]
+    expected={'open':2,'search':3,'browse':4,'web':2,'map':2,'timer':3,'calendar':2,'draft':2}
+    if len(parts)!=expected.get(op) or any(not p.strip() or p.strip()!=p or not p.isprintable() for p in parts):raise ValueError()
+    if life.SENSITIVE.search(arg):raise ValueError()
+    if op in ('open','search','browse') and len(parts[1])>60:raise ValueError()
+    if op=='timer' and not (re.fullmatch('[1-9][0-9]{0,4}',parts[1]) and int(parts[1])<=86400):raise ValueError()
+    if op=='browse' and (parts[2] not in '首页 发现 收藏 动态 我的 推荐 订阅 书架 历史 视频 音乐 全部 不切换'.split() or parts[3] not in ('0','1','2','3')):raise ValueError()
 
 def compute(kind,arg,notes):
     now=local_time()
@@ -120,6 +134,7 @@ class Kernel:
         items=[]
         for key,(name,sites,hint) in CATALOG.items():
             locked=(key in REMOTE and not (row and row['fleet'])) or (key in PRIVATE and not g['shared'])
+            if key in ('context','routine') and 'proactive' in disabled:locked=True
             if key=='autoweek' and 'handoff' in disabled:locked=True
             items.append(dict(key=key,name=name,sites=sites,hint=hint,enabled=not locked and key not in disabled,
                               locked=locked,confirm=key in WRITE))
@@ -166,6 +181,8 @@ class Kernel:
         jobs=self.jobs(k)
         if sum(j['state'] in ACTIVE for j in jobs)>=6 or sum(now-j['created']<60 for j in jobs)>=15:
             raise ValueError()
+        if kind=='app':app_plan(arg)
+        if kind=='routine':life.parse(arg,now)
         if kind=='autoweek':self.next_week(arg)
         if kind=='expense':
             amount,body=arg.split(maxsplit=1)
@@ -182,7 +199,10 @@ class Kernel:
             s=dict(site=site,state='queued',text='',attempt=0)
             if site=='vps' and kind not in WRITE:
                 notes=self.store.state(k)['notes'] if kind in ('briefing','search','reminders') else []
-                if kind=='library':
+                if kind=='context':
+                    if not self.store.life.prefs(k)['model']:raise ValueError('先在工作台允许模型检索情境')
+                    reply=self.store.life.context(k,'' if arg=='最近' else arg)
+                elif kind=='library':
                     hits=self.store.library.search(k,arg)
                     reply='\n'.join(f"《{r['name']}》第{r['page']}页 · {r['excerpt']}" for r in hits) or '没有找到匹配的原文'
                 elif kind=='proactive':
@@ -246,7 +266,8 @@ class Kernel:
                         if age>(86400 if j['kind'] in ('handoff','inbox','code') else 300) or (j['kind']=='health' and age>28):
                             s.update(state='failed',text='终端未及时响应')
                         elif s['state']=='running' and time.time()>s['until']:
-                            if s['attempt']>=3:s.update(state='failed',text='超时，请重试')
+                            if j['kind']=='app':s.update(state='failed',text='未收到应用回执，请先核对手机，不自动重试')
+                            elif s['attempt']>=3:s.update(state='failed',text='超时，请重试')
                             else:s.update(state='queued')
                     self.finish(j)
                 if prior!=[s['state'] for s in j['steps']]:self.save(k,j)
@@ -265,6 +286,7 @@ class Kernel:
             if op=='run':return self.submit(k,m,origin)
             if op=='toggle':
                 key=m['kind']
+                if key=='app' and origin!='phone':raise ValueError()
                 if type(m['enabled']) is not bool:raise ValueError()
                 plugin=next(i for i in self.catalog(k) if i['key']==key) if key in CATALOG else None
                 if not plugin or plugin['locked'] or key=='phone' and origin!='phone':raise ValueError()
@@ -273,7 +295,13 @@ class Kernel:
                 if m['enabled']:disabled.discard(key)
                 else:
                     disabled.add(key)
+                    if key in ('proactive','context'):
+                        self.db.execute("INSERT INTO history_generation VALUES(?,1) ON CONFLICT(k) DO UPDATE SET rev=rev+1",(k,))
+                        self.db.execute('DELETE FROM turns WHERE k=?',(k,))
+                        self.db.execute("UPDATE life_settings SET model=0 WHERE k=?",(k,))
+                        self.db.execute("DELETE FROM jobs WHERE k=? AND json_extract(payload,'$.kind')='context'",(k,))
                     if key=='proactive':
+                        self.db.execute('DELETE FROM life_edge WHERE k=?',(k,))
                         self.db.execute('DELETE FROM assistant_prefs WHERE k=?',(k,))
                         self.db.execute('DELETE FROM notices WHERE k=?',(k,))
                     if key in ('handoff','autoweek'):
@@ -290,9 +318,18 @@ class Kernel:
                 return None
             j=next((j for j in self.jobs(k) if j['id']==m['id']),None)
             if not j:raise ValueError()
+            if j['kind']=='app' and op=='approve':
+                if origin!='phone' or m.get('review')!=j['arg'] or j['state']!='confirm' or 'app' not in self.allowed(k):raise ValueError()
+                j.update(state='queued',created=int(time.time()))
+                self.save(k,j)
+                return j
             if op=='retry' and j['state'] in ('cancelled','failed','partial'):
                 return self.submit(k,dict(kind=j['kind'],arg=j['arg'],nonce=m['nonce']),origin)
             if op=='cancel' and j['state'] in ACTIVE:self.cancel(j,'已取消')
+            elif op=='approve' and j['state']=='confirm' and j['kind']=='routine' and j['kind'] in self.allowed(k):
+                self.store.life.add(k,j['arg'])
+                j.update(state='done',result='计划已启用，请在工作台查看')
+                j['steps'][0].update(state='done',text=j['result'],attempt=1)
             elif op=='approve' and j['state']=='confirm' and j['kind']=='autoweek' and j['kind'] in self.allowed(k):
                 due=self.next_week(j['arg'])
                 self.db.execute('INSERT OR REPLACE INTO routines VALUES(?,?)',(k,due))
@@ -355,7 +392,7 @@ class Kernel:
                         j['state']='running'
                         self.save(k,j)
                         task=dict(ticket=s['ticket'],site=s['site'],kind=j['kind'])
-                        if j['kind']=='code':task.update(id=j['id'],arg=j['arg'])
+                        if j['kind'] in ('app','code'):task.update(id=j['id'],arg=j['arg'])
                         if worker=='x3':task.update(id=j['id'],arg=j['arg'],stamp=j['created'])
                         if worker=='pc' and j['kind']=='handoff':
                             task.update(content=j['steps'][0]['text'],id=j['id'])

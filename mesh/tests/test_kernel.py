@@ -30,8 +30,31 @@ class Tasks(unittest.TestCase):
     def act(self,op,**kwargs):
         return self.k.act(self.a,dict(op=op,**kwargs),'phone')
 
+    def test_app_requires_local_review_and_one_lease(self):
+        arg='browse|阅读|书架|2'
+        j=self.submit('app',arg)
+        self.assertEqual(j['state'],'confirm')
+        self.assertIsNone(self.k.work(self.a,'phone'))
+        with self.assertRaises(ValueError):self.k.act(self.a,dict(op='approve',id=j['id'],review=arg),'desktop')
+        with self.assertRaises(ValueError):self.act('approve',id=j['id'],review='open|阅读')
+        self.act('approve',id=j['id'],review=arg)
+        self.assertIsNone(self.k.work(self.a,'pc'))
+        t=self.k.work(self.a,'phone')
+        self.assertEqual(t['arg'],arg)
+        self.assertEqual(t['id'],j['id'])
+        with patch('kernel.time.time',return_value=j['created']+25):
+            self.assertIsNone(self.k.work(self.a,'phone'))
+            self.assertEqual(self.k.jobs(self.a)[0]['state'],'failed')
+
+    def test_app_plan_scope(self):
+        self.assertNotIn('app',self.k.allowed(self.b))
+        for v in ['shell|date','browse|网页|授权|1','timer|99999|ok','draft|验证码123456','search|应用|a|b','browse|应用|首页|100']:
+            with self.assertRaises(ValueError):self.submit('app',v)
+        for i,v in enumerate(['open|相册','web|人工智能','timer|90|开会','draft|来开会','search|浏览器|天气','map|北京']):
+            self.assertEqual(self.submit('app',v,'phone-qa-'+str(i))['state'],'confirm')
+
     def test_untrusted_pair(self):
-        self.assertEqual(len(self.k.catalog(self.b)),31)
+        self.assertEqual(len(self.k.catalog(self.b)),34)
         for kind in ('pc','workspace','x3','inbox','timer','search','reminders'):
             self.assertNotIn(kind,self.k.allowed(self.b))
             with self.assertRaises(ValueError):

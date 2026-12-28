@@ -7,7 +7,7 @@ import zipfile
 root = Path(__file__).resolve().parents[1]
 out = Path(sys.argv[1]).resolve()
 apk = Path(sys.argv[2]).resolve()
-prefix = 'Jarvis-0.7.0'
+prefix = 'Jarvis-0.8.0'
 resources = out / (prefix+'-Resources.zip')
 exe = out / (prefix+'-Windows-x64.exe')
 mesh = out / (prefix+'-Mesh.zip')
@@ -40,7 +40,11 @@ with zipfile.ZipFile(mesh) as z:
             'distribution/SILERO-LICENSE','mesh/kernel.py','mesh/code_agent.py','mesh/library_store.py','mesh/android/Drive.java','mesh/WORKSPACE.md','mesh/terminal.py','mesh/install_edge.py','mesh/edge_worker.py','mesh/android/Home.java','mesh/android/VoiceModels.java','mesh/memory_sync.py',
             'agent-bridge/model-hub.mjs','agent-bridge/portable-tools.mjs','auto-mobile.ps1')):
         raise ValueError("Incomplete mesh source")
+browser=out/(prefix+'-Browser.zip')
+with zipfile.ZipFile(resources) as src,zipfile.ZipFile(browser,'w',zipfile.ZIP_DEFLATED) as z:
+    for name in ("manifest.json","panel.html","worker.js","panel.js"):
+        z.writestr(name,src.read("jarvis/mesh/browser/"+name))
 phone.write_bytes(apk.read_bytes())
 (out/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n'
-    for p in (exe,phone,resources,mesh)),encoding='ascii')
+    for p in (exe,phone,resources,mesh,browser)),encoding='ascii')
 print('Verified all APK assets against the desktop build and checked both archives.')

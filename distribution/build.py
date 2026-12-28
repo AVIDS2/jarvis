@@ -12,7 +12,7 @@ here = Path(__file__).resolve().parent
 root = here.parent
 out = Path(sys.argv[1]).resolve()
 out.mkdir(parents=True,exist_ok=True)
-prefix = "Jarvis-0.7.0"
+prefix = "Jarvis-0.8.0"
 archive = out / (prefix + "-Resources.zip")
 exe = out / (prefix + "-Windows-x64.exe")
 for repo in (root, root.parent / "whispera"):
@@ -41,7 +41,9 @@ with tempfile.TemporaryDirectory() as staging:
     with zipfile.ZipFile(archive) as z:
         assert z.testzip() is None
         assert "whispera/llm-module/src/llm_module/llm.py" in z.namelist()
-        for member in ("jarvis/mesh/android/Home.java", "jarvis/mesh/edge_load.py", "jarvis/mesh/mobile.py",
+        for member in ("jarvis/mesh/android/Home.java", "whispera/electron-app/personal.cjs",
+                       "jarvis/requirements-sense.txt", "jarvis/mesh/knowledge.py", "jarvis/mesh/edge_sense.py",
+                       "jarvis/mesh/life.py", "jarvis/mesh/android/AppAction.java","jarvis/mesh/browser/manifest.json", "jarvis/mesh/edge_load.py", "jarvis/mesh/mobile.py",
                        "jarvis/mesh/c3/micropython/wifi_link.py", "whispera/electron-app/speech-settings.cjs", "whispera/realtime/turn_worker.py",
                        "whispera/realtime/local_voice_worker.py", "jarvis/setup-local-voice.ps1",
                        "jarvis/packages/jarvis-mesh/extensions/mesh.ts", "whispera/model/vad/silero_vad.onnx"):

@@ -20,7 +20,7 @@ final class LocalSpeech {
     private boolean firstChunk;
     private AudioTrack track;
     private volatile boolean held;
-    private Vad detector;
+    private volatile Vad detector;
     private volatile OfflineTts tts;
     private final Object voiceLock=new Object();
     private void prepareVoice(VoiceModels models)throws Exception{
@@ -29,7 +29,14 @@ final class LocalSpeech {
         }
     }
     private OnlineRecognizer asr;
-    private OfflineRecognizer finalAsr;
+    private volatile OfflineRecognizer finalAsr;
+    private final Object recognitionLock=new Object();
+    private void loadRecognition(VoiceModels models)throws Exception{
+        synchronized(recognitionLock){
+            if(detector==null)detector=models.detector();
+            if(finalAsr==null)finalAsr=models.finalRecognizer();
+        }
+    }
     private final StringBuilder buffer=new StringBuilder();
     LocalSpeech(Home h){home=h;}
     void listen(){
@@ -46,11 +53,16 @@ final class LocalSpeech {
     private volatile boolean pressing,manual;
     void warmHold(){
         VoiceModels models=new VoiceModels(home);
-        if(tts!=null||!models.installed())return;
+        if((tts!=null&&finalAsr!=null&&detector!=null)||(!models.installed()&&!models.bundled()))return;
         output.execute(()->{
+            int priority=Thread.currentThread().getPriority();
             try{
+                Thread.currentThread().setPriority(Thread.MIN_PRIORITY);
+                models.install();
                 if(tts==null){prepareVoice(models);tts.generate("音",0,1.06f);}
+                loadRecognition(models);
             }catch(Exception|LinkageError ignored){} // retry on demand
+            finally{Thread.currentThread().setPriority(priority);}
         });
     }
     synchronized void startHold(){
@@ -108,7 +120,7 @@ final class LocalSpeech {
             home.event("{\"type\":\"voice.preparing\",\"text\":\"正在识别\"}");
             models.install();
             if(id!=session)return;
-            if(detector==null)detector=models.detector();
+            loadRecognition(models);
             detector.reset();
             boolean voiced=false;
             for(int i=0;i+320<=n;i+=320){
@@ -116,9 +128,12 @@ final class LocalSpeech {
                 if(detector.isSpeechDetected()){voiced=true;break;}
             }
             if(!voiced){if(id==session){stop();home.info("没有听清，请再说一次");}return;}
-            if(finalAsr==null)finalAsr=models.finalRecognizer();
             String text=VoiceModels.finalizeSpeech(finalAsr,samples,n,"");
-            prepareVoice(models);
+            // The cloud can start inferring as soon as ASR completes. TTS loads
+            // on its serial output queue before the first delta is synthesized.
+            if(tts==null)output.execute(()->{
+                try{prepareVoice(models);}catch(Exception|LinkageError ignored){}
+            });
             synchronized(this){
                 if(id!=session)return;
                 home.event("{\"type\":\"mic\",\"active\":false}");
@@ -141,10 +156,9 @@ final class LocalSpeech {
         try{
             models.install();
             if(id!=session)return;
-            if(detector==null)detector=models.detector();
+            loadRecognition(models);
             detector.reset();
             if(asr==null)asr=models.recognizer();
-            if(finalAsr==null)finalAsr=models.finalRecognizer();
             if(tts==null){
                 prepareVoice(models);
                 // Prime ONNX on the serial synthesis queue without scheduling playback.
@@ -188,11 +202,11 @@ final class LocalSpeech {
                 stream.acceptWaveform(pcm,16000);
                 // Silero includes 160 ms of trailing silence.
                 while(asr.isReady(stream))asr.decode(stream);
-                boolean end=(gate.end()||afterSpeech>=3)&&gate.finish(afterSpeech,asr.getResult(stream).getText());
+                boolean end=(gate.end()||afterSpeech>=2)&&gate.finish(afterSpeech,asr.getResult(stream).getText());
                 if(!end&&++count%4!=0)continue;
                 String text=asr.getResult(stream).getText().trim();
                 if(end&&speech)text=VoiceModels.finalizeSpeech(finalAsr,utterance,offset,text);
-                if(speech&&(gate.accept(text,reference,end)||end&&!partial.isEmpty()&&!text.isEmpty())){
+                if(speech&&gate.accept(text,reference,end)){
                     deliver(id,text,end,!text.equals(partial));
                     partial=text;
                 }else if(end&&!partial.isEmpty())home.event("{\"type\":\"asr.discard\"}");
@@ -230,7 +244,7 @@ final class LocalSpeech {
         int cut=0;
         for(int i=0;i<buffer.length();i++){
             char c=buffer.charAt(i);
-            boolean launch=firstChunk&&i-cut>=5&&c>='一'&&c<='鿿';
+            boolean launch=firstChunk&&i-cut>=3&&c>='一'&&c<='鿿';
             if(launch||"。！？；\n!?".indexOf(c)>=0||i-cut>=(firstChunk?1:4)&&"，,：".indexOf(c)>=0||i-cut>=26||last&&i==buffer.length()-1){
                 String part=buffer.substring(cut,i+1).replaceAll("[\u0060*_#>~]","").trim();
                 cut=i+1;
@@ -248,7 +262,10 @@ final class LocalSpeech {
     private void synthesize(int g,String part){
         if(g!=generation)return;
         try{
-            GeneratedAudio audio=tts.generate(part,0,1.06f);
+            int mode=home.prefs.getInt("prosody",0);
+            float speed=mode==1?.92f:mode==2?1.14f:mode==3?
+                (part.endsWith("！")?1.13f:part.endsWith("？")?.97f:part.length()>16?1.08f:1.01f):1.06f;
+            GeneratedAudio audio=tts.generate(part,0,speed);
             if(g==generation)playback.execute(()->play(g,part,audio));
         }catch(RuntimeException ex){if(g==generation)home.info("朗读失败，文字仍可查看");}
     }
@@ -261,7 +278,7 @@ final class LocalSpeech {
             player=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                 .setAudioFormat(new AudioFormat.Builder().setSampleRate(hz).setChannelMask(4).setEncoding(4).build())
-                .setBufferSizeInBytes(Math.max(hz/2,AudioTrack.getMinBufferSize(hz,4,4))).build();
+                .setBufferSizeInBytes(Math.max(hz/4,AudioTrack.getMinBufferSize(hz,4,4))).build();
             synchronized(this){
                 if(g!=generation||!Link.visible||Link.live==null)return;
                 track=player;track.setVolume(Link.live.gain);track.play();
@@ -308,8 +325,8 @@ final class LocalSpeech {
     }
     void close(){
         stop();input.execute(()->{
-            if(asr!=null)asr.release();if(finalAsr!=null)finalAsr.release();if(detector!=null)detector.release();
-            output.execute(()->{playback.shutdown();if(tts!=null)tts.release();});output.shutdown();
+            if(asr!=null)asr.release();
+            output.execute(()->{playback.shutdown();if(tts!=null)tts.release();if(finalAsr!=null)finalAsr.release();if(detector!=null)detector.release();});output.shutdown();
         });input.shutdown();
     }
 }

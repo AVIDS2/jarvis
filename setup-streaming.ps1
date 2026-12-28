@@ -64,6 +64,16 @@ if (!$CloudSpeech) {
   }
 }
 if (!$SkipMemory) {
+  $senseDir = Join-Path $runtime "sense-env"
+  $sensePy = Join-Path $senseDir "Scripts/python.exe"
+  if (!(Test-Path $sensePy)) { & $python -m venv $senseDir }
+  $senseRequirements = Join-Path $PSScriptRoot "requirements-sense.txt"
+  if (Get-Command uv -ErrorAction SilentlyContinue) {
+    uv pip install --python $sensePy -r $senseRequirements
+  } else { & $sensePy -m pip install -r $senseRequirements }
+  if ($LASTEXITCODE) { throw "OCR installation failed" }
+  & $sensePy -c "import rapidocr_onnxruntime, cv2, pypdfium2, pypdf"
+  if ($LASTEXITCODE) { throw "OCR initialization failed" }
   $memDir = Join-Path $runtime "memory-env"
   $memPy = Join-Path $memDir "Scripts/python.exe"
   if (!(Test-Path $memPy)) { & $python -m venv $memDir }

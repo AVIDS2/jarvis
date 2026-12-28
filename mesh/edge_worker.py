@@ -129,7 +129,33 @@ def connect(config):
             raise ssl.SSLError('Server identity mismatch')
         return tls
 
+class Sensing:
+    def __init__(self):
+        self.last={}
+    def read(self,file):
+        try:
+            if file.stat().st_size>1024:return []
+            packet=json.loads(file.read_text())
+            if not 0<=time.monotonic()-packet['stamp']<20:return []
+            values=packet['values']
+            if not isinstance(values,dict):return []
+        except (OSError,TypeError,ValueError,KeyError):return []
+        items=[]
+        for k,labels in {'person':('未检测到人','检测到人形'),'motion':('画面静止','画面变化'),'button':('按键释放','按键按下'),'temperature':(-50,85),'humidity':(0,100)}.items():
+            value=values.get(k)
+            if k in ('temperature','humidity'):
+                if type(value) not in (int,float) or not labels[0]<=value<=labels[1]:continue
+                value=round(value,1)
+                body=f'温度 {value} ℃' if k=='temperature' else f'湿度 {value}%'
+            elif type(value) is bool:body=labels[value]
+            else:continue
+            if self.last.get(k)==value:continue
+            self.last[k]=value
+            items.append(dict(source=k,body=body))
+        return items
+
 def run():
+    sensor=Sensing()
     config=json.loads((Path(os.environ['CREDENTIALS_DIRECTORY'])/'config').read_text())
     vault=Vault('vault.db')
     pause=1
@@ -160,6 +186,10 @@ def run():
                             reply=dict(ticket=task['ticket'],text=vault.execute(task),ok=True)
                         except (ValueError,KeyError,OverflowError,sqlite3.Error,OSError):
                             reply=dict(ticket=task['ticket'],text='请检查输入格式、记录编号或资料库容量',ok=False)
+                    if msg.get('sense'):
+                        sampled=sensor.read(Path('/opt/jarvis-edge/sensing.json'))
+                        if sampled:reply['events']=sampled
+                    else:sensor.last.clear()
                     sock.sendall(json.dumps(reply,ensure_ascii=False).encode()+b'\n')
         except (OSError,ValueError,KeyError,sqlite3.Error):
             time.sleep(pause)

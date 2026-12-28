@@ -1,8 +1,10 @@
-# Jarvis 0.7.0 多端部署
+# Jarvis 0.8.0 多端部署
 
 升级时请同步更新电脑网关、随身服务与 APK。新功能见[工作台与按住说话](WORKSPACE.md)。
 
 ## 日常使用
+
+新版网关启动后，可在本机设备中心底部展开「网关维护」并选择「重启本机网关」。操作会短暂断开连接，作废未使用的二维码，保留已配对设备、证书和开机设置。正在执行编程任务时会提示稍后重试。重新打开设备中心可检查连接。旧进程需要先正常退出并启动新版，才能显示该入口。
 
 安装新版后，在电脑打开 [设备中心](http://127.0.0.1:19446/)，勾选「随身模式」。需要对话时再勾选语音与工具，仅授权给自己的设备。要在两端查看同一本记忆或接收提醒，再勾选共享记忆。手机点「连接手机」扫码。原 0.4 的配对仍沿用电脑通道，需要先解除旧配对并重新扫码一次才能新增随身授权。解除随身配对会删除这台手机在 VPS 上的随身记忆、最近对话及自填密钥。
 
@@ -43,7 +45,7 @@
 
 ## 首次部署
 
-1. 优先安装 Windows 桌面版。从资源包手动安装时，保持 jarvis 与 whispera 同级。下文命令从 jarvis 目录执行。EXE 用户在 PowerShell 中运行 `cd "$env:LOCALAPPDATA\JarvisVoice\0.7.0\jarvis"`。
+1. 优先安装 Windows 桌面版。从资源包手动安装时，保持 jarvis 与 whispera 同级。下文命令从 jarvis 目录执行。EXE 用户在 PowerShell 中运行 `cd "$env:LOCALAPPDATA\JarvisVoice\0.8.0\jarvis"`。
 2. 在受信网络准备 Linux X3 和已授权的 Debian 12 VPS。电脑须能访问 X3，需具备 Python 3.11、OpenSSH 和已核验的 SSH 主机指纹。VPS 需要有权限管理本项目 systemd 单元的密钥登录，当前脚本按 root 用户部署。地址与凭据不随包提供。
 3. 在第一个终端运行 `.\mesh\start.cmd`，按提示填写 X3 的 用户名@私网IPv4、Windows 实际局域网 IPv4 和 VPS 的 用户名@公网IPv4。可选的智能规划需要此进程能读取 DEEPSEEK_API_KEY。首次会通过 SSH 部署本项目的协调端和回执服务，详见 [工作台运维](README.md)。保留终端窗口。如果已有旧工作台在运行，先确认无未完成任务并备份 X3 本项目数据。临时使用共享板时不要自动替换正在运行的旧协调端。新版手机网关可对接已部署的第四周协调端。
 4. 在第二个终端运行 `powershell.exe -NoProfile -File .\setup-mobile.ps1 -InstallRelay`。安装移动依赖，在 VPS 建立 jarvis-mobile.socket 和 jarvis-mobile.service，向公网监听 TCP 28443，SSH 反向端口仅绑定回环 28444。服务器须允许 28443 入站，程序不会改系统防火墙。后续可双击 start-mobile.cmd。停止本机网关用 Ctrl+C，退役公网转发用 `.\setup-mobile.ps1 -RemoveRelay`。

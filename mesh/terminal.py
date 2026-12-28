@@ -91,7 +91,7 @@ def run_code(k,task):
 def drive(k,action):
     file=action.pop('file',None)
     action.pop('op',None)
-    packet={i:action[i] for i in ('action','id','daily','events','query') if i in action}
+    packet={i:action[i] for i in ('action','id','daily','events','query','request') if i in action}
     raw=b''
     if packet['action']=='upload':
         f=Path(file)

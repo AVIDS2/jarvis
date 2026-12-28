@@ -135,6 +135,9 @@ class Library:
         if kind!='daily' and not self.prefs(k)['events']:return
         nid='a'+hashlib.sha256((kind+uid).encode()).hexdigest()[:24]
         with self.db:
+            if kind in ('file','result') and hasattr(self.store,'life'):
+                try:self.store.life.event(k,'service','upload' if kind=='file' else 'task',text,kind+uid)
+                except ValueError:return
             self.db.execute('INSERT OR IGNORE INTO notices VALUES(?,?,?,?)',(k,nid,text[:225],int(time.time())))
             self.db.execute('DELETE FROM notices WHERE k=? AND rowid NOT IN (SELECT rowid FROM notices WHERE k=? ORDER BY rowid DESC LIMIT 12)',(k,k))
 
@@ -175,6 +178,8 @@ class Library:
         elif action=='delete':
             with self.db:
                 if not self.db.execute('DELETE FROM files WHERE k=? AND id=?',(k,m['id'])).rowcount:raise ValueError('文件不存在')
+                if hasattr(self.store,'life'):
+                    self.db.execute("DELETE FROM life_events WHERE k=? AND origin='service' AND uid=?",(k,'file'+m['id']))
                 nid='a'+hashlib.sha256(('file'+m['id']).encode()).hexdigest()[:24]
                 self.db.execute('DELETE FROM notices WHERE k=? AND id=?',(k,nid))
                 self.db.execute("DELETE FROM jobs WHERE k=? AND json_extract(payload,'$.kind')='library'",(k,))
