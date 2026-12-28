@@ -9,6 +9,9 @@ import sys
 import time
 
 import continuity
+import hashlib
+import threading
+import code_agent
 from launch import STATE, DIRECT_SSH, direct
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -72,11 +75,55 @@ def execute(task):
         return '已存入文档 / Jarvis Inbox / '+name.name
     raise ValueError()
 
+coding=threading.BoundedSemaphore(1)
+def run_code(k,task):
+    def active():
+        jobs=continuity.manage('center',k,action=dict(op='list'))['kernel']['jobs']
+        return any(j['id']==task['id'] and j['state']=='running' for j in jobs)
+    try:
+        try:reply=dict(ok=True,text=code_agent.execute(task,k,active))
+        except code_agent.ProjectError as e:reply=dict(ok=False,text=str(e))
+        except Exception:reply=dict(ok=False,text='电脑未能完成编程任务，请检查项目和模型')
+        continuity.manage('work',k,receipt=dict(reply,ticket=task['ticket']))
+    except (OSError,ValueError,subprocess.SubprocessError):pass
+    finally:coding.release()
+
+def drive(k,action):
+    file=action.pop('file',None)
+    action.pop('op',None)
+    packet={i:action[i] for i in ('action','id','daily','events','query') if i in action}
+    raw=b''
+    if packet['action']=='upload':
+        f=Path(file)
+        if not 0<f.stat().st_size<=8388608:return dict(error='文件需在 8 MB 以内')
+        raw=f.read_bytes()
+        packet.update(size=len(raw),name=f.name,sha=hashlib.sha256(raw).hexdigest())
+    with continuity.dial() as sock:
+        sock.settimeout(85)
+        sock.sendall(json.dumps(dict(packet,admin=continuity.ADMIN.read_text().strip(),key=k,type='drive')).encode()+b'\n'+raw)
+        with sock.makefile('rb') as stream:
+            reply=json.loads(stream.readline(131072))
+            if reply.get('error'):return reply
+            if reply.get('type')!='drive':return dict(error='配对失效，请检查授权')
+            if packet['action']=='download':
+                if not 0<reply['size']<=8388608:raise ValueError()
+                raw=stream.read(reply['size'])
+                if hashlib.sha256(raw).hexdigest()!=reply['sha']:raise ValueError()
+                try:
+                    with Path(file).open('xb') as out:out.write(raw)
+                except FileExistsError:return dict(error='文件名已存在，请选用新名称')
+            return reply
+
 def poll(d):
     k=d['cloud']
     task=continuity.manage('work',k)['task']
     if not task:return False
     if not d.get('fleet'):return False
+    if task['kind']=='code':
+        if coding.acquire(blocking=False):
+            threading.Thread(target=run_code,args=(k,task),daemon=True).start()
+        else:continuity.manage('work',k,receipt=dict(ticket=task['ticket'],ok=False,text='编程代理正在处理另一项请求'))
+        return True
     try:
         result=execute(task)
         receipt=dict(ticket=task['ticket'],ok=True,text=result)
@@ -103,7 +150,13 @@ def request(action):
     label=action.pop('device','')
     if not label and (action.get('op')=='list' or len(labels)==1):label=labels[0]
     if label not in directory:raise ValueError()
-    response=continuity.manage('center',directory[label]['cloud'],action=action)
+    k=directory[label]['cloud']
+    if action.get('op')=='drive':return drive(k,action)
+    if action.get('op')=='bind':
+        if not directory[label].get('fleet'):return dict(error='需要跨端插件授权')
+        return dict(project=code_agent.bind(k,action.get('file'),action.get('tests')))
+    response=continuity.manage('center',k,action=action)
+    response.update(project=code_agent.project(k))
     return dict(response,devices=labels,device=label)
 
 if __name__=='__main__':
@@ -125,5 +178,7 @@ if __name__=='__main__':
         else:
             result=request(json.loads(sys.stdin.buffer.readline(4096)))
         print(json.dumps(result,ensure_ascii=False))
+    except code_agent.ProjectError as exc:
+        print(json.dumps(dict(error=str(exc))))
     except Exception:
         print(json.dumps({'error':'请检查配对、终端授权、插件开关或输入格式'}))

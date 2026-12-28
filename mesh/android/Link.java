@@ -77,7 +77,7 @@ public class Link extends Service {
         for(byte x:bytes)b.append(String.format(Locale.US,"%02x",x&255));
         return b.toString();
     }
-    private SSLSocket dial(String host,final String pin,int port) throws Exception {
+    SSLSocket dial(String host,final String pin,int port) throws Exception {
         SSLContext ssl=SSLContext.getInstance("TLS");
         ssl.init(null,new TrustManager[]{new X509TrustManager(){
             public void checkClientTrusted(X509Certificate[] c,String auth) throws java.security.cert.CertificateException {throw new java.security.cert.CertificateException();}

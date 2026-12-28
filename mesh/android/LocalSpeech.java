@@ -21,12 +21,19 @@ final class LocalSpeech {
     private AudioTrack track;
     private volatile boolean held;
     private Vad detector;
-    private OfflineTts tts;
+    private volatile OfflineTts tts;
+    private final Object voiceLock=new Object();
+    private void prepareVoice(VoiceModels models)throws Exception{
+        synchronized(voiceLock){
+            if(tts==null)tts=models.synthesizer();
+        }
+    }
     private OnlineRecognizer asr;
     private OfflineRecognizer finalAsr;
     private final StringBuilder buffer=new StringBuilder();
     LocalSpeech(Home h){home=h;}
     void listen(){
+        if(manual)stop();
         if(listening){stop();return;}
         if(Link.live==null||!Link.live.cloudReady()){home.info("随身语音正在重连");return;}
         VoiceModels models=new VoiceModels(home);
@@ -35,6 +42,90 @@ final class LocalSpeech {
                 .setMessage("从 GitHub 下载最多约 172 MB 中文模型。录音和合成留在手机上，识别后的文字发送至随身服务推理。")
                 .setPositiveButton("下载并开启",(d,w)->begin(models)).setNegativeButton("取消",null).show();
         }else begin(models);
+    }
+    private volatile boolean pressing,manual;
+    void warmHold(){
+        VoiceModels models=new VoiceModels(home);
+        if(tts!=null||!models.installed())return;
+        output.execute(()->{
+            try{
+                if(tts==null){prepareVoice(models);tts.generate("音",0,1.06f);}
+            }catch(Exception|LinkageError ignored){} // retry on demand
+        });
+    }
+    synchronized void startHold(){
+        if(!Link.visible)return;
+        if(listening)stop();
+        VoiceModels models=new VoiceModels(home);
+        if(!models.installed()&&!models.bundled()){
+            new android.app.AlertDialog.Builder(home).setTitle("准备按住说话")
+                .setMessage("首次需下载约 172 MB 本地模型，完成后重新按住说话。")
+                .setPositiveButton("下载",(d,w)->input.execute(()->{
+                    try{models.install();home.info("语音已就绪，请重新按住说话");}
+                    catch(Exception e){home.info("下载失败，请检查网络");}
+                })).setNegativeButton("取消",null).show();
+            return;
+        }
+        int id=++session;
+        pressing=manual=listening=true;
+        // Unpack the bundled voice while recording, without delaying microphone start.
+        if(tts==null)output.execute(()->{
+            try{models.install();prepareVoice(models);}
+            catch(Exception|LinkageError ignored){} // retry and report in manualCapture
+        });
+        input.execute(()->manualCapture(models,id));
+    }
+    synchronized void releaseHold(boolean discard){
+        if(!manual)return;
+        pressing=false;
+        if(discard)stop();
+    }
+    private void manualCapture(VoiceModels models,int id){
+        AudioRecord mic=null;
+        try{
+            if(id!=session||!pressing)return;
+            mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,16,2,
+                Math.max(8192,AudioRecord.getMinBufferSize(16000,16,2)*2));
+            mic.startRecording();
+            if(id!=session)return;
+            capturing=true;home.event("{\"type\":\"mic\",\"active\":true}");
+            float[] samples=new float[320000];
+            short[] block=new short[320];int n=0;
+            while(id==session&&pressing&&Link.visible&&n+320<=samples.length){
+                int read=mic.read(block,0,320);
+                if(read<=0)throw new IllegalStateException();
+                for(int i=0;i<read;i++)samples[n++]=block[i]/32768f;
+            }
+            mic.stop();mic.release();mic=null;
+            if(id!=session||!Link.visible)return;
+            home.event("{\"type\":\"mic\",\"active\":false}");
+            if(n<3200||pressing){stop();home.info("请按住说话 0.2 到 20 秒");return;}
+            recognizeHold(models,id,samples,n);
+        }catch(Exception|LinkageError e){if(session==id){stop();home.info("按住说话失败，请检查麦克风和语音模型");}}
+        finally{if(mic!=null)mic.release();}
+    }
+    void recognizeHold(VoiceModels models,int id,float[] samples,int n)throws Exception{
+            home.event("{\"type\":\"voice.preparing\",\"text\":\"正在识别\"}");
+            models.install();
+            if(id!=session)return;
+            if(detector==null)detector=models.detector();
+            detector.reset();
+            boolean voiced=false;
+            for(int i=0;i+320<=n;i+=320){
+                detector.acceptWaveform(java.util.Arrays.copyOfRange(samples,i,i+320));
+                if(detector.isSpeechDetected()){voiced=true;break;}
+            }
+            if(!voiced){if(id==session){stop();home.info("没有听清，请再说一次");}return;}
+            if(finalAsr==null)finalAsr=models.finalRecognizer();
+            String text=VoiceModels.finalizeSpeech(finalAsr,samples,n,"");
+            prepareVoice(models);
+            synchronized(this){
+                if(id!=session)return;
+                home.event("{\"type\":\"mic\",\"active\":false}");
+                if(text.isEmpty()){stop();home.info("没有听清，请再说一次");return;}
+                deliver(id,text,true,true);
+                capturing=false;
+            }
     }
     private synchronized void begin(VoiceModels models){
         if(!Link.visible||listening)return;
@@ -55,7 +146,7 @@ final class LocalSpeech {
             if(asr==null)asr=models.recognizer();
             if(finalAsr==null)finalAsr=models.finalRecognizer();
             if(tts==null){
-                tts=models.synthesizer();
+                prepareVoice(models);
                 // Prime ONNX on the serial synthesis queue without scheduling playback.
                 output.execute(()->{
                     try{tts.generate("音",0,1.06f);}catch(RuntimeException ignored){}
@@ -139,7 +230,7 @@ final class LocalSpeech {
         int cut=0;
         for(int i=0;i<buffer.length();i++){
             char c=buffer.charAt(i);
-            boolean launch=firstChunk&&i-cut>=7&&c>='一'&&c<='鿿';
+            boolean launch=firstChunk&&i-cut>=5&&c>='一'&&c<='鿿';
             if(launch||"。！？；\n!?".indexOf(c)>=0||i-cut>=(firstChunk?1:4)&&"，,：".indexOf(c)>=0||i-cut>=26||last&&i==buffer.length()-1){
                 String part=buffer.substring(cut,i+1).replaceAll("[\u0060*_#>~]","").trim();
                 cut=i+1;
@@ -212,7 +303,7 @@ final class LocalSpeech {
     }
     synchronized void stop(){
         if(!listening)return;
-        session++;listening=false;capturing=false;cancel();
+        session++;pressing=manual=listening=false;capturing=false;cancel();
         home.event("{\"type\":\"mic\",\"active\":false}");
     }
     void close(){

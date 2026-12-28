@@ -23,6 +23,9 @@ CATALOG = {
     'ledger': ('本月支出与分类汇总','x3',''),
     'handoff': ('周报送到电脑（可离线）','x3 pc',''),
     'autoweek': ('每周自动送周报到电脑','vps','周几和北京时间，如 7 20:00 代表周日晚上八点'),
+    'library': ('文件与知识库','vps','资料中的关键词'),
+    'proactive': ('主动助手','vps',''),
+    'code': ('编程代理 · 独立分支','pc','描述修改和验收目标，需在电脑授权项目'),
     'health': ('多端体检','vps pc x3 phone',''),
     'pc': ('电脑资源','pc',''),
     'x3': ('开发板温度与负载','x3',''),
@@ -42,9 +45,9 @@ CATALOG = {
     'focus': ('专注 25 分钟','vps',''),
 }
 ARCHIVE={'autoweek','weekly','progresslog','blocker','planlog','clip','lookup','erase','expense','ledger','handoff'}
-PRIVATE=ARCHIVE|{'note','timer','focus','search','reminders'}
-WRITE={'autoweek','progresslog','blocker','planlog','clip','erase','expense','handoff','note','timer','focus','inbox'}
-REMOTE=ARCHIVE|{'pc','workspace','x3','inbox'}
+PRIVATE=ARCHIVE|{'library','proactive','note','timer','focus','search','reminders'}
+WRITE={'code','autoweek','progresslog','blocker','planlog','clip','erase','expense','handoff','note','timer','focus','inbox'}
+REMOTE=ARCHIVE|{'code','pc','workspace','x3','inbox'}
 ACTIVE=('queued','running','confirm')
 TERMINALS={'pc':'电脑','x3':'X3','phone':'手机','vps':'VPS'}
 def local_time():
@@ -179,7 +182,14 @@ class Kernel:
             s=dict(site=site,state='queued',text='',attempt=0)
             if site=='vps' and kind not in WRITE:
                 notes=self.store.state(k)['notes'] if kind in ('briefing','search','reminders') else []
-                s.update(state='done',attempt=1,text=compute(kind,arg,notes))
+                if kind=='library':
+                    hits=self.store.library.search(k,arg)
+                    reply='\n'.join(f"《{r['name']}》第{r['page']}页 · {r['excerpt']}" for r in hits) or '没有找到匹配的原文'
+                elif kind=='proactive':
+                    prefs=self.store.library.prefs(k)
+                    reply=('每日简报已开启' if prefs['daily']>=0 else '每日简报已关闭')+(' · 事件提醒已开启' if prefs['events'] else ' · 事件提醒已关闭')
+                else:reply=compute(kind,arg,notes)
+                s.update(state='done',attempt=1,text=reply)
             job['steps'].append(s)
         self.finish(job)
         if self.wake and 'x3' in selected:self.wake()
@@ -233,7 +243,7 @@ class Kernel:
                 else:
                     for s in j['steps']:
                         if s['state'] not in ACTIVE:continue
-                        if age>(86400 if j['kind'] in ('handoff','inbox') else 300) or (j['kind']=='health' and age>28):
+                        if age>(86400 if j['kind'] in ('handoff','inbox','code') else 300) or (j['kind']=='health' and age>28):
                             s.update(state='failed',text='终端未及时响应')
                         elif s['state']=='running' and time.time()>s['until']:
                             if s['attempt']>=3:s.update(state='failed',text='超时，请重试')
@@ -263,6 +273,9 @@ class Kernel:
                 if m['enabled']:disabled.discard(key)
                 else:
                     disabled.add(key)
+                    if key=='proactive':
+                        self.db.execute('DELETE FROM assistant_prefs WHERE k=?',(k,))
+                        self.db.execute('DELETE FROM notices WHERE k=?',(k,))
                     if key in ('handoff','autoweek'):
                         self.db.execute('DELETE FROM routines WHERE k=?',(k,))
                         for old in self.jobs(k):
@@ -285,7 +298,7 @@ class Kernel:
                 self.db.execute('INSERT OR REPLACE INTO routines VALUES(?,?)',(k,due))
                 j.update(state='done',result='已启用每周交付，关闭自动周报插件即可取消')
                 j['steps'][0].update(state='done',text=j['result'],attempt=1)
-            elif op=='approve' and j['state']=='confirm' and j['kind'] in ARCHIVE|{'inbox'} and j['kind'] in self.allowed(k):
+            elif op=='approve' and j['state']=='confirm' and j['kind'] in ARCHIVE|{'inbox','code'} and j['kind'] in self.allowed(k):
                 j.update(state='queued',created=int(time.time()))
                 if self.wake:self.wake()
             elif op=='approve' and j['state']=='confirm' and j['kind'] in self.allowed(k):
@@ -318,7 +331,7 @@ class Kernel:
                     if j['kind']=='handoff' and worker=='pc' and j['steps'][0]['state']!='done':continue
                     if receipt and s['state']=='running' and receipt.get('ticket')==s['ticket']:
                         text=receipt['text']
-                        limit=1600 if worker=='x3' else 180
+                        limit=1600 if worker=='x3' or j['kind']=='code' else 180
                         if not isinstance(text,str) or not text.replace('\n',' ').isprintable() or not 0<len(text)<=limit:raise ValueError()
                         if worker!='x3' and '\n' in text:raise ValueError()
                         ok=receipt.get('ok') is True
@@ -334,12 +347,15 @@ class Kernel:
                         if ok:self.online[k,s['site']]=time.time()
                         self.finish(j)
                         self.save(k,j)
+                        if j['state'] in ('done','failed','partial') and j['kind'] in ('code','inbox','handoff'):
+                            self.store.library.notify(k,'result',j['id'],j['name']+' · '+('已完成' if j['state']=='done' else '需要检查')+' · '+j['result'][:120])
                         return
                     if not receipt and s['state']=='queued':
-                        s.update(ticket=secrets.token_hex(16),until=time.time()+18,attempt=s['attempt']+1,state='running')
+                        s.update(ticket=secrets.token_hex(16),until=time.time()+(360 if j['kind']=='code' else 18),attempt=s['attempt']+1,state='running')
                         j['state']='running'
                         self.save(k,j)
                         task=dict(ticket=s['ticket'],site=s['site'],kind=j['kind'])
+                        if j['kind']=='code':task.update(id=j['id'],arg=j['arg'])
                         if worker=='x3':task.update(id=j['id'],arg=j['arg'],stamp=j['created'])
                         if worker=='pc' and j['kind']=='handoff':
                             task.update(content=j['steps'][0]['text'],id=j['id'])

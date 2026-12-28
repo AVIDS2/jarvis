@@ -93,9 +93,9 @@ async function stream(profile,messages,emit,signal,probe,context={}){
   }
   let answer="";
   for(let step=0;step<3;step++){
-    const tools=probe||step===2?undefined:toolsFor(context);
+    const tools=probe||context.type==="coding"||step===2?undefined:toolsFor(context);
     const result=streamSimple(model,{messages:history,systemPrompt:system||undefined,tools},
-      {apiKey,signal,reasoning:"off",maxTokens:probe?32:512,maxRetries:0});
+      {apiKey,signal,reasoning:"off",maxTokens:probe?32:context.type==="coding"?4096:512,maxRetries:0});
     for await(const e of result){
       if(e.type==="error")throw Error();
       if(e.type==="text_delta"){answer+=e.delta;if(!probe)emit({delta:e.delta});}
@@ -126,7 +126,7 @@ async function run(scope,m,emit,signal){
   if(service&&m.type==="ready")return {};
   if(m.type==="purge"){if(existsSync(location(scope)))unlinkSync(location(scope));return {};}
   const profile=read(scope);
-  if(m.type==="chat")return {answer:await stream(profile,m.messages,emit,signal,false,m)};
+  if(m.type==="chat"||(!service&&m.type==="coding"))return {answer:await stream(profile,m.messages,emit,signal,false,m)};
   if(m.type==="models")return describe(profile);
   const p=catalog.find(x=>x.id===m.provider);
   if(!p)throw Error();
@@ -160,7 +160,7 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
     if(m.type==="cancel"){active.get(id)?.abort();return;}
     const abort=new AbortController();active.set(id,abort);
     const respond=result=>process.stdout.write(JSON.stringify({id,...result})+"\n");
-    const signal=AbortSignal.any([abort.signal,AbortSignal.timeout(m.type==="chat"?45000:18000)]);
+    const signal=AbortSignal.any([abort.signal,AbortSignal.timeout(m.type==="coding"?60000:m.type==="chat"?45000:18000)]);
     if(service&&m.type==="chat"&&Array.isArray(m.plugins))m.invoke=invoke=>new Promise((resolve,reject)=>{
       const fail=()=>reject(Error("Cancelled"));
       signal.throwIfAborted();

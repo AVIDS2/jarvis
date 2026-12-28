@@ -28,13 +28,13 @@ try {
  }
  $env:JARVIS_SIGN=[System.Net.NetworkCredential]::new('',(Import-Clixml $pass)).Password
  Invoke-BuildStep "$bt\aapt.exe" package -f -M AndroidManifest.xml -S res -A $Renderer -I $android -F "$Out\base.apk"
- Invoke-BuildStep "$jdk\javac.exe" -encoding UTF-8 -source 8 -target 8 -classpath "$android;$Out\core.jar;$Out\classes.jar;$Out\bzip.jar;$cache\kotlin.jar" -d "$Out\classes" Home.java Link.java Boot.java LocalSpeech.java VoiceModels.java TurnGate.java EchoMatcher.java
+ Invoke-BuildStep "$jdk\javac.exe" -encoding UTF-8 -source 8 -target 8 -classpath "$android;$Out\core.jar;$Out\classes.jar;$Out\bzip.jar;$cache\kotlin.jar" -d "$Out\classes" Home.java Drive.java Link.java Boot.java LocalSpeech.java VoiceModels.java TurnGate.java EchoMatcher.java
  Invoke-BuildStep "$jdk\jar.exe" cf "$Out\code.jar" -C "$Out\classes" .
  Invoke-BuildStep "$Sdk\build-tools\36.1.0\d8.bat" --min-api 26 --lib $android --output "$Out\dex" "$Out\code.jar" "$Out\core.jar" "$Out\classes.jar" "$Out\bzip.jar" "$cache\kotlin.jar"
  Push-Location "$Out\dex"
  try { Invoke-BuildStep "$bt\aapt.exe" add "$Out\base.apk" classes.dex @libs } finally {Pop-Location}
  Invoke-BuildStep "$bt\zipalign.exe" -f 4 "$Out\base.apk" "$Out\aligned.apk"
- $apk="$Out\Jarvis-0.6.1-Android.apk"
+ $apk="$Out\Jarvis-0.7.0-Android.apk"
  Invoke-BuildStep "$bt\apksigner.bat" sign --ks $sign --ks-pass env:JARVIS_SIGN --out $apk "$Out\aligned.apk"
  Invoke-BuildStep "$bt\apksigner.bat" verify --verbose $apk
 } finally {Remove-Item Env:JARVIS_SIGN -ErrorAction SilentlyContinue;Pop-Location}

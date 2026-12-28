@@ -95,6 +95,9 @@ def retire(k):
     with board_lock:
         d=grants().get(k)
         if not d: return
+        if d.get('cloud'):
+            try:terminal.code_agent.profile(d['cloud']).unlink(missing_ok=True)
+            except (OSError,ValueError):pass
         board=d.get('board') or (None if d.get('cloud') else d['id'])
         if board:
             update(k,dict(id=board,retired=True))

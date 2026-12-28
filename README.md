@@ -8,9 +8,9 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-111827.svg)](./LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%2F11-2563eb.svg)](#快速开始)
-[![Release](https://img.shields.io/badge/Windows-v0.6.0-177864.svg)](https://github.com/AVIDS2/jarvis/releases/tag/v0.6.0)
+[![Release](https://img.shields.io/badge/Windows-v0.7.0-177864.svg)](https://github.com/AVIDS2/jarvis/releases/tag/v0.7.0)
 
-[下载 Android APK](https://github.com/AVIDS2/jarvis/releases/download/v0.6.0/Jarvis-0.6.0-Android.apk) · [下载 Windows x64](https://github.com/AVIDS2/jarvis/releases/download/v0.6.0/Jarvis-0.6.0-Windows-x64.exe) · [快速开始](#快速开始) · [了解架构](#它是怎么工作的) · [参与贡献](./CONTRIBUTING.md) · [安全说明](./SECURITY.md)
+[下载 Android APK](https://github.com/AVIDS2/jarvis/releases/download/v0.7.0/Jarvis-0.7.0-Android.apk) · [下载 Windows x64](https://github.com/AVIDS2/jarvis/releases/download/v0.7.0/Jarvis-0.7.0-Windows-x64.exe) · [快速开始](#快速开始) · [了解架构](#它是怎么工作的) · [参与贡献](./CONTRIBUTING.md) · [安全说明](./SECURITY.md)
 
 </div>
 
@@ -30,7 +30,7 @@
 
 ## 当前状态
 
-v0.6.0 为 Windows x64 提供联网安装程序和完整桌面源码包。新版灵动岛可快速调整音量、选择麦克风、切换打断模式和指针跟随。公开版使用原创声波环，支持窗口外指针方向与主题切换。
+v0.7.0 为 Windows x64 提供联网安装程序和完整桌面源码包。新版灵动岛可快速调整音量、选择麦克风、切换打断模式和指针跟随。公开版使用原创声波环，支持窗口外指针方向与主题切换。
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
@@ -42,21 +42,25 @@ v0.6.0 为 Windows x64 提供联网安装程序和完整桌面源码包。新版
 | 屏幕与桌面工具 | 可选 | 由扩展提供，危险动作需要明确授权和动作后验证 |
 | Windows 安装包 | 联网安装 | Windows x64，需要 Node.js 和 Python 3.11 |
 
-## 0.6.0 多端版
+## 0.7.0 多端版
+
+**打开灵动岛的跨端设备 → 工作台**，可添加资料、按原文检索、收发文件、开启每日简报，或给电脑上的项目派发编程任务。编程代理按配对授权，先确认任务，再生成独立 Git 分支。详见[工作台使用与授权](mesh/WORKSPACE.md)。
+
+**按住说话** 在灵动岛右侧上拉箭头的快捷控制里。按住中央语音按钮录音，松开发送，滑出后松手取消。也可切回连续对话。
 
 - Android 前台持续识别和分句朗读均在设备上运行。公开版首次使用需从 GitHub 下载中文模型，支持 arm64-v8a 和 x86_64。对话推理仍需要网络。
 - 设备中心单独授权 mem0 同步。手机笔记可供桌面检索，最近 24 条合适的桌面长期记忆可供手机使用。
-- 桌面使用 Pi 1.12.0 和 9 个扩展包，工具由会话控制。桌面 Pi 和手机都能创建任务、查看回执。当前源码版提供 28 个可按授权管理的插件，包含多端体检、工作区统计、收件箱、世界时钟、数据分析、专注计时等。详见 [能力与扩展](mesh/AGENT.md)。
+- 桌面使用 Pi 1.12.0 和 9 个扩展包，工具由会话控制。桌面 Pi 和手机都能创建任务、查看回执。当前源码版提供 31 个可按授权管理的插件，包含多端体检、工作区统计、收件箱、世界时钟、数据分析、专注计时等。详见 [能力与扩展](mesh/AGENT.md)。
 
-[手机与板端部署指南](mesh/MOBILE.md) · [Android APK](https://github.com/AVIDS2/jarvis/releases/download/v0.6.0/Jarvis-0.6.0-Android.apk) · [独立多端配套源码](https://github.com/AVIDS2/jarvis/releases/download/v0.6.0/Jarvis-0.6.0-Mesh.zip)
+[手机与板端部署指南](mesh/MOBILE.md) · [Android APK](https://github.com/AVIDS2/jarvis/releases/download/v0.7.0/Jarvis-0.7.0-Android.apk) · [独立多端配套源码](https://github.com/AVIDS2/jarvis/releases/download/v0.7.0/Jarvis-0.7.0-Mesh.zip)
 
 手机和电脑共用同一套 React 灵动岛。Android 可扫码配对、实时语音、收发文字、接收通知、提交多端任务，在授权后接续电脑会话和访问共享记忆。X3 保存状态、核验结果与接续任务。VPS 默认只作中继和摘要确认。可选的随身服务单独保存密钥，负责手机推理、共享记忆和任务调度。可选 ESP32-C3 提供独立按键与活动输入。
 
 首次使用请先完成桌面安装，再按多端指南配置自有 X3 和 VPS。第一次配对需要电脑网关。开通随身服务后，手机可独立通过 VPS 对话，调用电脑工具或板端任务时对应设备需要在线。安装 APK 不会自动开通公共服务器。旧版与新版的桌面目录分开，跨端配置仍保存在当前 Windows 用户的 JarvisMesh 目录。
 
-### 0.6.1 本地版本
+### 独立板端与项目助手
 
-X3 可通过 Wi-Fi 主动连接随身服务。配对一次后，电脑关机时可以用手机记录项目进展、查找收藏、记账和生成周报。支持每周定时交付，电脑恢复后接收文本文件。详见 [独立板端与项目助手](mesh/EDGE.md)。上面的公开下载仍指向 0.6.0。
+X3 可通过 Wi-Fi 主动连接随身服务。配对一次后，电脑关机时可以用手机记录项目进展、查找收藏、记账和生成周报。支持每周定时交付，电脑恢复后接收文本文件。详见 [独立板端与项目助手](mesh/EDGE.md)。
 
 ## 快速开始
 
@@ -64,20 +68,20 @@ X3 可通过 Wi-Fi 主动连接随身服务。配对一次后，电脑关机时�
 
 | 下载 | 用途 |
 | --- | --- |
-| [Jarvis-0.6.0-Windows-x64.exe](https://github.com/AVIDS2/jarvis/releases/download/v0.6.0/Jarvis-0.6.0-Windows-x64.exe) | 推荐。内嵌下方资源包，首次启动联网安装依赖和模型 |
-| [Jarvis-0.6.0-Resources.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.6.0/Jarvis-0.6.0-Resources.zip) | 手动安装，包含 Jarvis 和配套 Whispera 桌面源码。GitHub 自动生成的 Source code 只有集成层 |
-| [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.6.0/SHA256SUMS.txt) | 程序未签名。运行前请对照下方命令输出核验相应文件 |
+| [Jarvis-0.7.0-Windows-x64.exe](https://github.com/AVIDS2/jarvis/releases/download/v0.7.0/Jarvis-0.7.0-Windows-x64.exe) | 推荐。内嵌下方资源包，首次启动联网安装依赖和模型 |
+| [Jarvis-0.7.0-Resources.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.7.0/Jarvis-0.7.0-Resources.zip) | 手动安装，包含 Jarvis 和配套 Whispera 桌面源码。GitHub 自动生成的 Source code 只有集成层 |
+| [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.7.0/SHA256SUMS.txt) | 程序未签名。运行前请对照下方命令输出核验相应文件 |
 
 1. 准备 Windows 10/11 x64、Node.js 22.19 或更新版本、Python 3.11 x64 和 py 启动器。安装需要访问 npm、PyPI、GitHub 和 Hugging Face。
 2. 在下载目录打开 PowerShell，执行下方校验命令。确认一致后双击 EXE，按提示输入自己的 DeepSeek API 密钥，或提前配置 DEEPSEEK_API_KEY 环境变量。基础安装提供 MeloTTS、Pipecat 断句和本地 Mem0。
 3. 若要使用 MOSS Nano、M5-TTS、Pocket 中文和 RightNow Duplex，请另装 Git 和 uv，退出旧窗口后用下方第二条命令启动一次。完成后日常双击 EXE 即可。高级包需要额外下载模型、第三方源码和 CPU 版 PyTorch。
 
 ~~~powershell
-Get-FileHash .\Jarvis-0.6.0-Windows-x64.exe -Algorithm SHA256
-.\Jarvis-0.6.0-Windows-x64.exe --local-voice
+Get-FileHash .\Jarvis-0.7.0-Windows-x64.exe -Algorithm SHA256
+.\Jarvis-0.7.0-Windows-x64.exe --local-voice
 ~~~
 
-**升级和隐私**　从系统托盘退出旧版后再启动新版。EXE 安装到 %LOCALAPPDATA%\JarvisVoice\0.6.0，保留旧版目录，不自动迁移密钥、会话或记忆。手动输入的密钥明文保存在本机 jarvis\.env，运行数据保存在 jarvis\runtime。请勿分享这两个位置。桌面智能体能调用本机工具，建议仅在可信电脑运行。
+**升级和隐私**　从系统托盘退出旧版后再启动新版。EXE 安装到 %LOCALAPPDATA%\JarvisVoice\0.7.0，保留旧版目录，不自动迁移密钥、会话或记忆。手动输入的密钥明文保存在本机 jarvis\.env，运行数据保存在 jarvis\runtime。请勿分享这两个位置。桌面智能体能调用本机工具，建议仅在可信电脑运行。
 
 **数据流**　默认在本机转写语音并合成声音。对话文本、上下文、相关记忆与记忆提取请求会发送到 DeepSeek，并按账户费率计费。可用 JARVIS_MEMORY_DISABLED=1 关闭长期记忆。确认断句后才提交发言，继续说话会作废停顿期间的候选转写。
 

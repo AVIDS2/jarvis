@@ -20,6 +20,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @SuppressWarnings("deprecation")
 public class Home extends Activity {
+    final Drive drive=new Drive(this);
+    protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==Drive.PICK)drive.picked(result,data);
+    }
     final LocalSpeech local=new LocalSpeech(this);
     FrameLayout root; WebView web;
     SharedPreferences prefs;
@@ -185,6 +190,15 @@ public class Home extends Activity {
                 Link l=Link.live;
                 switch(key){
                     case "volume":if(l!=null)l.volume(Float.parseFloat(arg));break;
+                    case "drive":drive.start(arg);break;
+                    case "ptt":
+                        if(arg.equals("warm")){if(prefs.getBoolean("voice",false))local.warmHold();break;}
+                        if(!arg.equals("start")){local.releaseHold(arg.equals("cancel"));break;}
+                        if(!prefs.getBoolean("voice",false)||l==null||!l.cloudReady()){info("按住说话需要随身对话授权");break;}
+                        if(checkSelfPermission("android.permission.RECORD_AUDIO")!=PackageManager.PERMISSION_GRANTED){
+                            requestPermissions(new String[]{"android.permission.RECORD_AUDIO"},2);break;
+                        }
+                        stopMic();local.startHold();break;
                     case "copyResult":
                         if(arg!=null&&arg.length()<=4096)getSystemService(ClipboardManager.class)
                             .setPrimaryClip(ClipData.newPlainText("任务结果",arg));
