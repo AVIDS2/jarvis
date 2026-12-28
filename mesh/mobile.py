@@ -192,7 +192,7 @@ class Page(BaseHTTPRequestHandler):
           '<input type=hidden name=key value="'+key+'">'+html.escape(d['id'])+(' · mem0' if d.get('mem0') else '')+(' · 语音与工具' if d['voice'] else ' · 任务')+
           (' <button formaction=/notes>随身记忆</button>' if d.get('cloud') and d.get('share') else '')+' <button>撤销</button></form>' for key,d in grants().items() if not d.get('retired'))
         self.page('<h1>设备中心</h1>'+devices+'<hr><h2>连接 Android</h2><form method=post action="/invite">'+field+portable+
-          '<label><input type=checkbox name=fleet> 开放跨端插件（随身模式）。允许读取电脑与 X3 资源信息、统计项目文件，确认后可将文本写入电脑收件箱。</label>'+
+          '<label><input type=checkbox name=fleet> 开放跨端插件（随身模式）。允许读取设备信息、统计项目文件。开启共享记忆后，可用 X3 资料库。确认后可保存项目记录、支出及向电脑交付文本或周报。</label>'+
           '<label><input type=checkbox name=share> 允许读写共享记忆与提醒</label>'+
           ('<label><input type=checkbox name=mem0> 双向同步 mem0（需同时开启随身模式和共享）。将电脑最近 24 条长期记忆同步到 VPS 和所选模型，并把手机笔记导入电脑。撤销时移除同步副本。</label>' if continuity.CERT.exists() else '')+
           '<label><input type=checkbox name=voice> 允许语音、文字和电脑智能体工具</label>'+share_session+

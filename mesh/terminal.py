@@ -57,12 +57,14 @@ def execute(task):
                 dirs[:]=[d for d in dirs if d not in {'node_modules','build','.git'}]
                 files.extend(Path(folder)/n for n in names if Path(n).suffix in {'.py','.mjs','.java','.ts'})
         return f'核心源码 {len(files)} 个文件 · 共 {sum(f.stat().st_size for f in files)/1024:.0f} KiB'
-    if kind=='inbox' and re.fullmatch('[0-9a-f]{20}',task['id']):
+    if kind in ('inbox','handoff') and re.fullmatch('[0-9a-f]{20}',task['id']):
         directory=Path.home()/'Documents'/'Jarvis Inbox'
         directory.mkdir(exist_ok=True,parents=True)
-        name=directory/(task['id']+'.txt')
+        name=directory/(('Weekly-' if kind=='handoff' else '')+task['id']+'.txt')
         data=task['content']
-        if not data.isprintable() or not 0<len(data)<=180:raise ValueError()
+        if kind=='handoff':
+            if not data.replace('\n',' ').isprintable() or not 0<len(data)<=1600:raise ValueError()
+        elif not data.isprintable() or not 0<len(data)<=180:raise ValueError()
         try:
             with name.open('x',encoding='utf-8') as f:f.write(data)
         except FileExistsError:

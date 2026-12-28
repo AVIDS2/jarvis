@@ -185,6 +185,10 @@ public class Home extends Activity {
                 Link l=Link.live;
                 switch(key){
                     case "volume":if(l!=null)l.volume(Float.parseFloat(arg));break;
+                    case "copyResult":
+                        if(arg!=null&&arg.length()<=4096)getSystemService(ClipboardManager.class)
+                            .setPrimaryClip(ClipData.newPlainText("任务结果",arg));
+                        break;
                     case "ready":refresh();break;
                     case "scan":scanCamera();break;
                     case "pair":pair(arg);break;

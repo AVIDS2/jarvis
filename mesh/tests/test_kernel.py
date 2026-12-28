@@ -31,7 +31,7 @@ class Tasks(unittest.TestCase):
         return self.k.act(self.a,dict(op=op,**kwargs),'phone')
 
     def test_untrusted_pair(self):
-        self.assertEqual(len(self.k.catalog(self.b)),17)
+        self.assertEqual(len(self.k.catalog(self.b)),28)
         for kind in ('pc','workspace','x3','inbox','timer','search','reminders'):
             self.assertNotIn(kind,self.k.allowed(self.b))
             with self.assertRaises(ValueError):

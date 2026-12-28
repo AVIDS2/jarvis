@@ -17,6 +17,7 @@ final class LocalSpeech {
     private volatile boolean capturing;
     private volatile String pending="",reference="";
     private volatile long tail;
+    private boolean firstChunk;
     private AudioTrack track;
     private volatile boolean held;
     private Vad detector;
@@ -53,7 +54,13 @@ final class LocalSpeech {
             detector.reset();
             if(asr==null)asr=models.recognizer();
             if(finalAsr==null)finalAsr=models.finalRecognizer();
-            if(tts==null)tts=models.synthesizer();
+            if(tts==null){
+                tts=models.synthesizer();
+                // Prime ONNX on the serial synthesis queue without scheduling playback.
+                output.execute(()->{
+                    try{tts.generate("音",0,1.06f);}catch(RuntimeException ignored){}
+                });
+            }
             if(id!=session)return;
             mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,16,2,
                 Math.max(32000,AudioRecord.getMinBufferSize(16000,16,2)*2));
@@ -73,6 +80,11 @@ final class LocalSpeech {
             while(id==session&&Link.visible){
                 if(mic.read(raw,0,raw.length)!=raw.length)throw new IllegalStateException();
                 for(int i=0;i<pcm.length;i++)pcm[i]=raw[i]/32768f;
+                // Keep 0.5 s of pre-roll. Long idle gaps must not slow down final recognition.
+                if(!speech&&offset>=16000){
+                    System.arraycopy(utterance,offset-8000,utterance,0,8000);
+                    offset=8000;
+                }
                 System.arraycopy(pcm,0,utterance,offset,pcm.length);offset+=pcm.length;
                 detector.acceptWaveform(pcm);
                 while(!detector.empty())detector.pop();
@@ -85,7 +97,7 @@ final class LocalSpeech {
                 stream.acceptWaveform(pcm,16000);
                 // Silero includes 160 ms of trailing silence.
                 while(asr.isReady(stream))asr.decode(stream);
-                boolean end=(gate.end()||afterSpeech>=7)&&gate.finish(afterSpeech,asr.getResult(stream).getText());
+                boolean end=(gate.end()||afterSpeech>=3)&&gate.finish(afterSpeech,asr.getResult(stream).getText());
                 if(!end&&++count%4!=0)continue;
                 String text=asr.getResult(stream).getText().trim();
                 if(end&&speech)text=VoiceModels.finalizeSpeech(finalAsr,utterance,offset,text);
@@ -113,7 +125,7 @@ final class LocalSpeech {
         if(!pending.isEmpty())cancel();
         if(end||changed)home.event("{\"type\":\"asr."+(end?"completed":"partial")+"\",\"text\":"+JSONObject.quote(text)+"}");
         if(end){
-            pending=UUID.randomUUID().toString();
+            firstChunk=true;pending=UUID.randomUUID().toString();
             l.cloudSend("{\"type\":\"text\",\"turn\":\""+pending+"\",\"text\":"+JSONObject.quote(text)+"}");
         }
     }
@@ -127,10 +139,11 @@ final class LocalSpeech {
         int cut=0;
         for(int i=0;i<buffer.length();i++){
             char c=buffer.charAt(i);
-            if("。！？；\n!?".indexOf(c)>=0||i-cut>=4&&"，,：".indexOf(c)>=0||i-cut>=26||last&&i==buffer.length()-1){
+            boolean launch=firstChunk&&i-cut>=7&&c>='一'&&c<='鿿';
+            if(launch||"。！？；\n!?".indexOf(c)>=0||i-cut>=(firstChunk?1:4)&&"，,：".indexOf(c)>=0||i-cut>=26||last&&i==buffer.length()-1){
                 String part=buffer.substring(cut,i+1).replaceAll("[\u0060*_#>~]","").trim();
                 cut=i+1;
-                if(!TurnGate.clean(part).isEmpty())output.execute(()->synthesize(g,part));
+                if(!TurnGate.clean(part).isEmpty()){firstChunk=false;output.execute(()->synthesize(g,part));}
             }
         }
         buffer.delete(0,cut);

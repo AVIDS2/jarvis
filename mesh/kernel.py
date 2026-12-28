@@ -12,6 +12,17 @@ from zoneinfo import ZoneInfo
 
 # name, label, execution sites, short input contract. No client-provided executable code.
 CATALOG = {
+    'weekly': ('生成近七天项目周报','x3',''),
+    'progresslog': ('记录项目进展','x3','本次完成的工作或实验结果'),
+    'blocker': ('记录项目阻碍','x3','遇到的问题和需要的帮助'),
+    'planlog': ('记录下周计划','x3','下一步要做什么'),
+    'clip': ('收藏资料到 X3','x3','标题、文字或网址'),
+    'lookup': ('检索 X3 资料库','x3','输入记录内容中的关键词'),
+    'erase': ('删除 X3 记录','x3','检索结果中的 10 位编号'),
+    'expense': ('记一笔支出','x3','金额 分类 说明，如 39.90 硬件 传感器'),
+    'ledger': ('本月支出与分类汇总','x3',''),
+    'handoff': ('周报送到电脑（可离线）','x3 pc',''),
+    'autoweek': ('每周自动送周报到电脑','vps','周几和北京时间，如 7 20:00 代表周日晚上八点'),
     'health': ('多端体检','vps pc x3 phone',''),
     'pc': ('电脑资源','pc',''),
     'x3': ('开发板温度与负载','x3',''),
@@ -30,9 +41,10 @@ CATALOG = {
     'timer': ('计时提醒','vps','分钟数和内容，如 25 起身走动'),
     'focus': ('专注 25 分钟','vps',''),
 }
-PRIVATE={'note','timer','focus','search','reminders'}
-WRITE={'note','timer','focus','inbox'}
-REMOTE={'pc','workspace','x3','inbox'}
+ARCHIVE={'autoweek','weekly','progresslog','blocker','planlog','clip','lookup','erase','expense','ledger','handoff'}
+PRIVATE=ARCHIVE|{'note','timer','focus','search','reminders'}
+WRITE={'autoweek','progresslog','blocker','planlog','clip','erase','expense','handoff','note','timer','focus','inbox'}
+REMOTE=ARCHIVE|{'pc','workspace','x3','inbox'}
 ACTIVE=('queued','running','confirm')
 TERMINALS={'pc':'电脑','x3':'X3','phone':'手机','vps':'VPS'}
 def local_time():
@@ -85,11 +97,15 @@ class Kernel:
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS controls(
           k TEXT PRIMARY KEY REFERENCES phones ON DELETE CASCADE,fleet INTEGER,disabled TEXT);
+        CREATE TABLE IF NOT EXISTS routines(
+          k TEXT PRIMARY KEY REFERENCES phones ON DELETE CASCADE, due INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS jobs(
           k TEXT REFERENCES phones ON DELETE CASCADE,id TEXT,nonce TEXT,payload TEXT,
           PRIMARY KEY(k,id),UNIQUE(k,nonce));
         """)
         self.online={}
+        self.edge_seen=0
+        self.wake=None
 
     def configure(self,k,fleet):
         self.db.execute('INSERT OR IGNORE INTO controls VALUES(?,?,?)',(k,int(fleet is True),'["phone"]'))
@@ -101,6 +117,7 @@ class Kernel:
         items=[]
         for key,(name,sites,hint) in CATALOG.items():
             locked=(key in REMOTE and not (row and row['fleet'])) or (key in PRIVATE and not g['shared'])
+            if key=='autoweek' and 'handoff' in disabled:locked=True
             items.append(dict(key=key,name=name,sites=sites,hint=hint,enabled=not locked and key not in disabled,
                               locked=locked,confirm=key in WRITE))
         return items
@@ -123,8 +140,10 @@ class Kernel:
     def snapshot(self,k):
         self.tick(k)
         now=time.time()
-        return dict(plugins=self.catalog(k),jobs=[self.view(j) for j in sorted(self.jobs(k),key=lambda j:j['state'] not in ACTIVE)[:16]],
-                    online=['vps']+[s for s in ('pc','phone','x3') if now-self.online.get((k,s),0)<35])
+        edge=self.connected() and bool(REMOTE.intersection(self.allowed(k)))
+        schedule=self.db.execute('SELECT due FROM routines WHERE k=?',(k,)).fetchone()
+        return dict(nextWeekly=schedule[0] if schedule else None,edge=edge,plugins=self.catalog(k),jobs=[self.view(j) for j in sorted(self.jobs(k),key=lambda j:j['state'] not in ACTIVE)[:16]],
+                    online=['vps']+[s for s in ('pc','phone','x3') if (edge if s=='x3' and self.edge_seen else now-self.online.get((k,s),0)<(14 if s=='pc' else 35))])
 
     def submit(self,k,m,origin):
         kind=m['kind']
@@ -144,6 +163,11 @@ class Kernel:
         jobs=self.jobs(k)
         if sum(j['state'] in ACTIVE for j in jobs)>=6 or sum(now-j['created']<60 for j in jobs)>=15:
             raise ValueError()
+        if kind=='autoweek':self.next_week(arg)
+        if kind=='expense':
+            amount,body=arg.split(maxsplit=1)
+            if not re.fullmatch(r'[0-9]{1,6}(?:\.[0-9]{1,2})?',amount) or float(amount)<=0:raise ValueError()
+        if kind=='erase' and not re.fullmatch('[0-9a-f]{10}',arg):raise ValueError()
         if kind=='timer':
             mins,body=arg.split(maxsplit=1)
             if not mins.isdecimal() or not 1<=int(mins)<=525600 or not body.strip():raise ValueError()
@@ -158,6 +182,7 @@ class Kernel:
                 s.update(state='done',attempt=1,text=compute(kind,arg,notes))
             job['steps'].append(s)
         self.finish(job)
+        if self.wake and 'x3' in selected:self.wake()
         self.db.execute('INSERT INTO jobs VALUES(?,?,?,?)',(k,job['id'],nonce,json.dumps(job,ensure_ascii=False)))
         for old in [j for j in jobs if j['state'] not in ACTIVE][15:]:
             self.db.execute('DELETE FROM jobs WHERE k=? AND id=?',(k,old['id']))
@@ -169,8 +194,36 @@ class Kernel:
             j['state']='done' if len(good)==len(j['steps']) else 'partial' if good else 'failed'
             j['result']='；'.join((TERMINALS[s['site']]+' · ' if len(j['steps'])>1 else '')+s['text'] for s in j['steps'])
 
+    @staticmethod
+    def next_week(arg):
+        m=re.fullmatch(r'([1-7]) ([01]?[0-9]|2[0-3]):([0-5][0-9])',arg)
+        if not m:raise ValueError()
+        day,hour,minute=map(int,m.groups())
+        now=local_time()
+        due=now.replace(hour=hour,minute=minute,second=0,microsecond=0)+dt.timedelta(days=(day-now.isoweekday())%7)
+        if due<=now:due+=dt.timedelta(days=7)
+        return int(due.timestamp())
+
+    def schedule(self,k):
+        now=int(time.time())
+        row=self.db.execute('SELECT due FROM routines WHERE k=? AND due<=?',(k,now)).fetchone()
+        if not row:return
+        if not {'autoweek','handoff'}<=self.allowed(k):
+            self.db.execute('DELETE FROM routines WHERE k=?',(k,))
+            return
+        period=7*86400
+        due=row[0]+((now-row[0])//period)*period
+        if now-due<86400:
+            # Approval for this recurring delivery is stored in the routine itself.
+            try:j=self.submit(k,dict(kind='handoff',nonce=secrets.token_hex(20)),'routine')
+            except ValueError:return  # try again after capacity becomes available
+            j.update(state='queued',name='定时周报 · 送到电脑',created=due)
+            self.save(k,j)
+        self.db.execute('UPDATE routines SET due=? WHERE k=?',(due+period,k))
+
     def tick(self,k):
         with self.db:
+            self.schedule(k)
             for j in self.jobs(k):
                 if j['state'] not in ACTIVE:continue
                 prior=[s['state'] for s in j['steps']]
@@ -180,7 +233,7 @@ class Kernel:
                 else:
                     for s in j['steps']:
                         if s['state'] not in ACTIVE:continue
-                        if age>300 or (j['kind']=='health' and age>28):
+                        if age>(86400 if j['kind'] in ('handoff','inbox') else 300) or (j['kind']=='health' and age>28):
                             s.update(state='failed',text='终端未及时响应')
                         elif s['state']=='running' and time.time()>s['until']:
                             if s['attempt']>=3:s.update(state='failed',text='超时，请重试')
@@ -210,6 +263,12 @@ class Kernel:
                 if m['enabled']:disabled.discard(key)
                 else:
                     disabled.add(key)
+                    if key in ('handoff','autoweek'):
+                        self.db.execute('DELETE FROM routines WHERE k=?',(k,))
+                        for old in self.jobs(k):
+                            if old['state'] in ACTIVE and (old['origin']=='routine' or old['kind']=='autoweek'):
+                                self.cancel(old,'自动交付已关闭')
+                                self.save(k,old)
                     for j in self.jobs(k):
                         if j['state'] in ACTIVE and (j['kind']==key or (j['kind']=='health' and any(s['site']==key for s in j['steps']))):
                             self.cancel(j,'插件已停用')
@@ -221,8 +280,14 @@ class Kernel:
             if op=='retry' and j['state'] in ('cancelled','failed','partial'):
                 return self.submit(k,dict(kind=j['kind'],arg=j['arg'],nonce=m['nonce']),origin)
             if op=='cancel' and j['state'] in ACTIVE:self.cancel(j,'已取消')
-            elif op=='approve' and j['state']=='confirm' and j['kind']=='inbox' and 'inbox' in self.allowed(k):
+            elif op=='approve' and j['state']=='confirm' and j['kind']=='autoweek' and j['kind'] in self.allowed(k):
+                due=self.next_week(j['arg'])
+                self.db.execute('INSERT OR REPLACE INTO routines VALUES(?,?)',(k,due))
+                j.update(state='done',result='已启用每周交付，关闭自动周报插件即可取消')
+                j['steps'][0].update(state='done',text=j['result'],attempt=1)
+            elif op=='approve' and j['state']=='confirm' and j['kind'] in ARCHIVE|{'inbox'} and j['kind'] in self.allowed(k):
                 j.update(state='queued',created=int(time.time()))
+                if self.wake:self.wake()
             elif op=='approve' and j['state']=='confirm' and j['kind'] in self.allowed(k):
                 minutes,text=0,j['arg']
                 if j['kind']=='timer':minutes,text=text.split(maxsplit=1)
@@ -234,23 +299,38 @@ class Kernel:
             self.save(k,j)
             return j
 
+    def connected(self):
+        return bool(self.edge_seen and time.monotonic()-self.edge_seen<16)
+
     def work(self,k,worker,receipt=None):
         self.store.grant(k)
-        if worker not in ('pc','phone'):raise ValueError()
-        if worker=='pc' and not self.db.execute('SELECT 1 FROM controls WHERE k=? AND fleet=1',(k,)).fetchone():raise ValueError()
+        if worker not in ('pc','phone','x3'):raise ValueError()
+        if worker in ('pc','x3') and not self.db.execute('SELECT 1 FROM controls WHERE k=? AND fleet=1',(k,)).fetchone():raise ValueError()
         self.online[k,worker]=time.time()
         self.tick(k)
-        sites=('pc','x3') if worker=='pc' else ('phone',)
+        sites=('pc','x3') if worker=='pc' and not self.edge_seen else (worker,)
         with self.db:
             for j in reversed(self.jobs(k)):
                 if j['state'] not in ('queued','running'):continue
                 for s in j['steps']:
                     if s['site'] not in sites:continue
+                    if j['kind'] in ARCHIVE and worker!=s['site']:continue
+                    if j['kind']=='handoff' and worker=='pc' and j['steps'][0]['state']!='done':continue
                     if receipt and s['state']=='running' and receipt.get('ticket')==s['ticket']:
                         text=receipt['text']
-                        if not isinstance(text,str) or not text.isprintable() or not 0<len(text)<=180:raise ValueError()
+                        limit=1600 if worker=='x3' else 180
+                        if not isinstance(text,str) or not text.replace('\n',' ').isprintable() or not 0<len(text)<=limit:raise ValueError()
+                        if worker!='x3' and '\n' in text:raise ValueError()
                         ok=receipt.get('ok') is True
                         s.update(text=text,state='done' if ok else 'failed')
+                        if j['kind']=='handoff' and worker=='x3':
+                            if ok:j.update(state='queued')
+                            else:j['steps'][1].update(state='failed',text='没有取得周报')
+                        if j['kind']=='erase' and ok:
+                            for prior in self.jobs(k):
+                                if prior['kind'] in ARCHIVE and prior['state'] not in ACTIVE:
+                                    self.db.execute('DELETE FROM jobs WHERE k=? AND id=?',(k,prior['id']))
+                            self.store.clear_turns(k)
                         if ok:self.online[k,s['site']]=time.time()
                         self.finish(j)
                         self.save(k,j)
@@ -260,6 +340,9 @@ class Kernel:
                         j['state']='running'
                         self.save(k,j)
                         task=dict(ticket=s['ticket'],site=s['site'],kind=j['kind'])
+                        if worker=='x3':task.update(id=j['id'],arg=j['arg'],stamp=j['created'])
+                        if worker=='pc' and j['kind']=='handoff':
+                            task.update(content=j['steps'][0]['text'],id=j['id'])
                         if j['kind']=='inbox':task.update(content=j['arg'],id=j['id'])
                         return task
         return None

@@ -13,6 +13,7 @@ from relay import host
 from standby import PORT
 
 ADMIN = STATE/'continuity.admin'
+EDGE = STATE/'edge.credential'
 CERT = STATE/'continuity.crt'
 UNIT = """[Unit]
 Description=Jarvis continuity gateway
@@ -24,6 +25,7 @@ DynamicUser=yes
 StateDirectory=jarvis-continuity
 WorkingDirectory=/var/lib/jarvis-continuity
 UMask=0077
+LoadCredential=edge:/opt/jarvis-continuity/edge
 LoadCredential=provider:/opt/jarvis-continuity/provider
 LoadCredential=admin:/opt/jarvis-continuity/admin
 LoadCredential=tls:/opt/jarvis-continuity/server.pem
@@ -48,6 +50,8 @@ def deploy():
     if not ADMIN.exists():
         with ADMIN.open('x') as f:
             f.write(secrets.token_urlsafe(36))
+    if not EDGE.exists():
+        with EDGE.open('x') as f:f.write(secrets.token_urlsafe(48))
     target=host()
     cmd="""set -eu
 umask 077
@@ -61,7 +65,7 @@ fi
 if test -e "$unit"; then grep -qx 'Description=Jarvis continuity gateway' "$unit" || exit 22; fi
 cd "$d"
 temp=$(mktemp -d)
-trap 'rm -f "$temp/admin" "$temp/provider" "$temp/standby.py" "$temp/kernel.py" "$temp/unit" "$temp/model-hub.mjs" "$temp/portable-tools.mjs"; rmdir "$temp"' EXIT
+trap 'rm -f "$temp/edge" "$temp/admin" "$temp/provider" "$temp/standby.py" "$temp/kernel.py" "$temp/unit" "$temp/model-hub.mjs" "$temp/portable-tools.mjs"; rmdir "$temp"' EXIT
 tar --no-same-owner -xf - -C "$temp"
 if test -e admin; then cmp -s admin "$temp/admin" || exit 23; fi
 if ! test -x sdk/bin/node; then
@@ -82,6 +86,8 @@ if ! grep -Eq '"version": *"1[.]12[.]0"' sdk/node_modules/@earendil-works/pi-ai/
    PATH=$PWD/bin:$PATH npm install --no-fund --no-audit --ignore-scripts --save-exact @earendil-works/pi-ai@1.12.0 >&2)
 fi
 chmod 755 sdk
+if test -e edge; then cmp -s edge "$temp/edge" || exit 24; fi
+install -m 600 "$temp/edge" edge
 install -m 600 "$temp/admin" admin
 install -m 600 "$temp/provider" provider
 install -m 644 "$temp/kernel.py" kernel.py
@@ -104,7 +110,7 @@ openssl x509 -in server.pem -outform PEM
     files={'kernel.py':Path(__file__).with_name('kernel.py').read_bytes(),
            'portable-tools.mjs':(Path(__file__).resolve().parents[1]/'agent-bridge/portable-tools.mjs').read_bytes(),
            'model-hub.mjs':(Path(__file__).resolve().parents[1]/'agent-bridge/model-hub.mjs').read_bytes(),
-           'admin':ADMIN.read_bytes(),'provider':provider.encode(),'unit':UNIT.encode(),
+           'edge':EDGE.read_bytes(),'admin':ADMIN.read_bytes(),'provider':provider.encode(),'unit':UNIT.encode(),
            'standby.py':Path(__file__).with_name('standby.py').read_bytes()}
     data=subprocess.run(vps_args(physical_sources(target)[0])+[target,cmd],input=archive(files),
                         stdout=subprocess.PIPE,check=True,timeout=260).stdout

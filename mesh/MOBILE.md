@@ -1,4 +1,4 @@
-# Jarvis 0.6.0 多端部署
+# Jarvis 0.6.1 多端部署
 
 ## 日常使用
 
@@ -18,7 +18,7 @@
 1. 在设备中心勾选「随身模式」和「开放跨端插件」后签发配对码。需要语音、共享记忆或 mem0 时再单独勾选。旧配对不会自动扩大权限。解除配对会删除 VPS 上对应数据，重新配对前请自行留存重要笔记。
 2. 手机打开「插件」启用「手机电量与空间」。默认关闭，只有手机能打开。进入「任务」选择「多端体检」并运行，或对助手说“检查一下所有设备”。可在电脑灵动岛的跨端面板查看同一设备的任务。只开启手机和 VPS 时可使用随身推理、时间和单位换算等功能。
 3. 使用「发送到电脑收件箱」创建纯文本卡片，核对内容后点确认。电脑网关将文本保存到用户目录下的 Documents/Jarvis Inbox。随手记、计时提醒和专注计时也需确认。取消或停用插件可停止后续调度，已送达的写入无法撤回。
-4. 四端体检按已开启的插件分发。电脑网关代读 X3 指标，电脑离线时也会影响 X3 结果。体检等待约 28 秒，单端任务最多等 5 分钟，等待确认的卡片保留 10 分钟。任务页保留近期结果，可重试未完成任务。结果可能含设备指标和输入内容，按配对隔离保存在 VPS。语言模型调用插件时可读取结果。
+4. 四端体检按已开启的插件分发。配置 [板端独立服务](EDGE.md) 后 X3 自行上报，电脑离线不影响。未安装独立服务时，旧版网关仍可代读温度。体检等待约 28 秒，普通单端任务最多等 5 分钟，周报交付和收件箱最多等 24 小时，等待确认的卡片保留 10 分钟。任务页保留近期结果，可重试未完成任务。结果可能含设备指标和输入内容，按配对隔离保存在 VPS。语言模型调用插件时可读取结果。
 
 ## 0.6 随身服务安装
 
@@ -26,7 +26,7 @@
 
 1. 目标为自有 Debian 12 x86_64 主机，需要 curl、OpenSSL、xz、Python 3.11、systemd 和公网 TCP 28445。用有权部署的 SSH 密钥连接。随身模式需要把当前 DEEPSEEK_API_KEY 通过 SSH 部署到此主机。先确认服务器归属及用途。
 2. 运行 `.\runtime\mobile-env\Scripts\python.exe -B mesh\continuity.py`。首次安装会在 /opt/jarvis-continuity/sdk 安装独立 Node 和与桌面同版本的 Pi AI。服务名为 jarvis-continuity，数据位于 /var/lib/jarvis-continuity。停用可在 VPS 执行 systemctl disable --now jarvis-continuity，文件和数据保留。
-3. 停止旧网关后执行 `.\auto-mobile.ps1` 启动新网关并写入当前 Windows 用户的登录启动项 JarvisMobileGateway。停用用 `.\auto-mobile.ps1 -Disable`。网关只恢复已部署的 X3 服务连接，不会在 X3 写入新的服务或启动项。X3 断电后若协调进程没有恢复，需要按板端说明单独启动。
+3. 停止旧网关后执行 `.\auto-mobile.ps1` 启动新网关并写入当前 Windows 用户的登录启动项 JarvisMobileGateway。停用用 `.\auto-mobile.ps1 -Disable`。网关只恢复已部署的 X3 服务连接，不会在 X3 写入新的服务或启动项。需要 X3 开机自启时另行部署 [板端独立服务](EDGE.md)。
 4. TCP 28443 继续提供 0.4 桌面通道，28445 为独立随身服务。两个服务证书各自绑定到配对的手机。无随身授权时维持原有路径。
 
 ## 0.4 桌面通道与基础部署
@@ -41,7 +41,7 @@
 
 ## 首次部署
 
-1. 优先安装 Windows 桌面版。从资源包手动安装时，保持 jarvis 与 whispera 同级。下文命令从 jarvis 目录执行。EXE 用户在 PowerShell 中运行 `cd "$env:LOCALAPPDATA\JarvisVoice\0.6.0\jarvis"`。
+1. 优先安装 Windows 桌面版。从资源包手动安装时，保持 jarvis 与 whispera 同级。下文命令从 jarvis 目录执行。EXE 用户在 PowerShell 中运行 `cd "$env:LOCALAPPDATA\JarvisVoice\0.6.1\jarvis"`。
 2. 在受信网络准备 Linux X3 和已授权的 Debian 12 VPS。电脑须能访问 X3，需具备 Python 3.11、OpenSSH 和已核验的 SSH 主机指纹。VPS 需要有权限管理本项目 systemd 单元的密钥登录，当前脚本按 root 用户部署。地址与凭据不随包提供。
 3. 在第一个终端运行 `.\mesh\start.cmd`，按提示填写 X3 的 用户名@私网IPv4、Windows 实际局域网 IPv4 和 VPS 的 用户名@公网IPv4。可选的智能规划需要此进程能读取 DEEPSEEK_API_KEY。首次会通过 SSH 部署本项目的协调端和回执服务，详见 [工作台运维](README.md)。保留终端窗口。如果已有旧工作台在运行，先确认无未完成任务并备份 X3 本项目数据。临时使用共享板时不要自动替换正在运行的旧协调端。新版手机网关可对接已部署的第四周协调端。
 4. 在第二个终端运行 `powershell.exe -NoProfile -File .\setup-mobile.ps1 -InstallRelay`。安装移动依赖，在 VPS 建立 jarvis-mobile.socket 和 jarvis-mobile.service，向公网监听 TCP 28443，SSH 反向端口仅绑定回环 28444。服务器须允许 28443 入站，程序不会改系统防火墙。后续可双击 start-mobile.cmd。停止本机网关用 Ctrl+C，退役公网转发用 `.\setup-mobile.ps1 -RemoveRelay`。
@@ -52,7 +52,7 @@
 
 ## 板端升级与退出
 
-仅在有权更新且无在途任务的环境进行。Windows 中继和板端协调进程分开停止。先在旧工作台目录执行 `python -B mesh/control.py stop`，待其退出后执行 `python -B mesh/control.py stop-hub`。备份 X3 用户目录 ~/.jarvis-week1/state 后，回到新 jarvis 目录用 mesh/start.cmd 部署。协调端使用低优先级后台进程，独立于 SSH 会话，不默认安装系统启动项。断电后重新运行启动器。X3 当前没有独立供电或网络时，不能假定电脑关机后还能接续。
+仅在有权更新且无在途任务的环境进行。Windows 中继和板端协调进程分开停止。先在旧工作台目录执行 `python -B mesh/control.py stop`，待其退出后执行 `python -B mesh/control.py stop-hub`。备份 X3 用户目录 ~/.jarvis-week1/state 后，回到新 jarvis 目录用 mesh/start.cmd 部署。仅基础安装时，协调端使用低优先级后台进程，独立于 SSH 会话，不默认安装系统启动项。断电后重新运行启动器。X3 当前没有独立供电或网络时，不能假定电脑关机后还能接续。
 
 ## 开发与验证
 

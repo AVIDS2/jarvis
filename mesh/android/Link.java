@@ -158,7 +158,9 @@ public class Link extends Service {
                 JSONArray devices=new JSONArray();
                 devices.put(new JSONObject().put("name","Windows").put("online",primary!=null));
                 devices.put(new JSONObject().put("name","VPS · 随身").put("online",backup!=null));
-                devices.put(new JSONObject().put("name","RDK X3").put("online",s.optBoolean("board")));
+                JSONObject center=backup!=null?backup.optJSONObject("kernel"):null;
+                boolean edge=center!=null&&center.optBoolean("edge");
+                devices.put(new JSONObject().put("name",edge?"X3 · 直连":"RDK X3").put("online",edge||s.optBoolean("board")));
                 devices.put(new JSONObject().put("name","Android").put("online",true));
                 s.put("devices",devices);
                 if(backup!=null){

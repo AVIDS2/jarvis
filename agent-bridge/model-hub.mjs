@@ -109,6 +109,7 @@ async function stream(profile,messages,emit,signal,probe,context={}){
   return answer;
 }
 async function run(scope,m,emit,signal){
+  if(service&&m.type==="ready")return {};
   if(m.type==="purge"){if(existsSync(location(scope)))unlinkSync(location(scope));return {};}
   const profile=read(scope);
   if(m.type==="chat")return {answer:await stream(profile,m.messages,emit,signal,false,m)};
