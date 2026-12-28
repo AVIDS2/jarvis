@@ -8,20 +8,20 @@
 
 | 下载 | 用途 |
 | --- | --- |
-| [Jarvis-0.8.0-Windows-x64.exe](https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/Jarvis-0.8.0-Windows-x64.exe) | 推荐。内嵌下方资源包，首次启动联网安装依赖和模型 |
-| [Jarvis-0.8.0-Resources.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/Jarvis-0.8.0-Resources.zip) | 手动安装，包含 Jarvis 和配套 Whispera 桌面源码。GitHub 自动生成的 Source code 只有集成层 |
-| [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/SHA256SUMS.txt) | 程序未签名。运行前请对照下方命令输出核验相应文件 |
+| [Jarvis-0.9.0-Windows-x64.exe](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Windows-x64.exe) | 推荐。内嵌下方资源包，首次启动联网安装依赖和模型 |
+| [Jarvis-0.9.0-Resources.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Resources.zip) | 手动安装，包含 Jarvis 和配套 Whispera 桌面源码。GitHub 自动生成的 Source code 只有集成层 |
+| [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/SHA256SUMS.txt) | 程序未签名。运行前请对照下方命令输出核验相应文件 |
 
-1. 准备 Windows 10/11 x64、Node.js 22.19 或更新版本、Python 3.11 x64 和 py 启动器。安装需要访问 npm、PyPI、GitHub 和 Hugging Face。
+1. 准备 Windows 10/11 x64 和至少 6 GB 可用空间。安装器会下载独立的 Node.js 和 Python。需访问 nodejs.org、npm、PyPI、GitHub 和 Hugging Face。
 2. 在下载目录打开 PowerShell，执行下方校验命令。确认一致后双击 EXE，按提示输入自己的 DeepSeek API 密钥，或提前配置 DEEPSEEK_API_KEY 环境变量。基础安装提供 MeloTTS、Pipecat 断句和本地 Mem0。
 3. 若要使用 MOSS Nano、M5-TTS、Pocket 中文和 RightNow Duplex，请另装 Git 和 uv，退出旧窗口后用下方第二条命令启动一次。完成后日常双击 EXE 即可。高级包需要额外下载模型、第三方源码和 CPU 版 PyTorch。
 
 ~~~powershell
-Get-FileHash .\Jarvis-0.8.0-Windows-x64.exe -Algorithm SHA256
-.\Jarvis-0.8.0-Windows-x64.exe --local-voice
+Get-FileHash .\Jarvis-0.9.0-Windows-x64.exe -Algorithm SHA256
+.\Jarvis-0.9.0-Windows-x64.exe --local-voice
 ~~~
 
-**升级和隐私**　从系统托盘退出旧版后再启动新版。EXE 安装到 %LOCALAPPDATA%\JarvisVoice\0.8.0，保留旧版目录，不自动迁移密钥、会话或记忆。手动输入的密钥明文保存在本机 jarvis\.env，运行数据保存在 jarvis\runtime。请勿分享这两个位置。桌面智能体能调用本机工具，建议仅在可信电脑运行。
+**升级和隐私**　从系统托盘退出旧版，备份原目录再启动新版。安装到 %LOCALAPPDATA%\JarvisVoice\0.9.0。旧版目录保留，支持复制并核对旧安装中的模型设置、会话、mem0 和密钥等指定数据。发生冲突请保留两份目录并检查安装日志。新输入的密钥由 Windows 保护，已存在的 .env 仍可能含明文。不要分享 .env 和 runtime。网关与配对请在升级后单独核实。
 
 **数据流**　默认在本机转写语音并合成声音。对话文本、上下文、相关记忆与记忆提取请求会发送到 DeepSeek，并按账户费率计费。可用 JARVIS_MEMORY_DISABLED=1 关闭长期记忆。确认断句后才提交发言，继续说话会作废停顿期间的候选转写。
 

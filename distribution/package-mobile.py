@@ -7,7 +7,7 @@ import zipfile
 root = Path(__file__).resolve().parents[1]
 out = Path(sys.argv[1]).resolve()
 apk = Path(sys.argv[2]).resolve()
-prefix = 'Jarvis-0.8.0'
+prefix = 'Jarvis-0.9.0'
 resources = out / (prefix+'-Resources.zip')
 exe = out / (prefix+'-Windows-x64.exe')
 mesh = out / (prefix+'-Mesh.zip')
@@ -33,7 +33,7 @@ with zipfile.ZipFile(apk) as z:
         raise ValueError("Unexpected visualizer")
 with zipfile.ZipFile(resources) as src, zipfile.ZipFile(mesh,'w',zipfile.ZIP_DEFLATED) as z:
     for name in src.namelist():
-        if name.startswith('jarvis/mesh/') or name in ('jarvis/distribution/SILERO-LICENSE','jarvis/auto-mobile.ps1','jarvis/agent-bridge/model-hub.mjs','jarvis/agent-bridge/portable-tools.mjs','jarvis/setup-mobile.ps1','jarvis/start-mobile.cmd','jarvis/LICENSE','jarvis/THIRD_PARTY_NOTICES.md'):
+        if name.startswith('jarvis/mesh/') or name in ('jarvis/distribution/migrate.py','jarvis/Deploy-Phone.ps1','jarvis/distribution/SILERO-LICENSE','jarvis/auto-mobile.ps1','jarvis/agent-bridge/model-hub.mjs','jarvis/agent-bridge/portable-tools.mjs','jarvis/setup-mobile.ps1','jarvis/start-mobile.cmd','jarvis/LICENSE','jarvis/THIRD_PARTY_NOTICES.md'):
             z.writestr(name,src.read(name))
 with zipfile.ZipFile(mesh) as z:
     if z.testzip() or not all('jarvis/'+f in z.namelist() for f in (

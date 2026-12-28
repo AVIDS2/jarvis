@@ -12,8 +12,9 @@ if($Disable){
     return
 }
 $exe=(Resolve-Path "$PSScriptRoot\runtime\mobile-env\Scripts\pythonw.exe").Path
-$entry=(Resolve-Path "$PSScriptRoot\mesh\mobile.py").Path
-if(!(Test-Path "$folder\endpoints.json")){throw "Configure the mobile gateway first."}
+$entry=(Resolve-Path "$PSScriptRoot\mesh\gateway.py").Path
+[IO.Directory]::CreateDirectory($folder)|Out-Null
+if(!(Test-Path "$PSScriptRoot\runtime\mobile-env\mobile.ready")){throw "Install the mobile dependencies first."}
 New-Item -Path "$folder\auto.enabled" -ItemType File -Force|Out-Null
 New-ItemProperty -Path $key -Name $name -PropertyType String -Value ('"'+$exe+'" -B "'+$entry+'"') -Force |Out-Null
 if(!(Get-NetTCPConnection -State Listen -LocalPort 19446 -ErrorAction SilentlyContinue)){

@@ -4,6 +4,8 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 import qrcode
 import socket
+import ipaddress
+import functools
 import sys
 import continuity
 import terminal
@@ -57,18 +59,42 @@ def update(key,value):
         tmp.write_text(json.dumps(d),encoding='ascii')
         tmp.replace(GRANTS)
 
-def invite(voice=False,share=False,session='',portable=False,mem0=False,fleet=False):
+def has_relay():
+    try:
+        return bool(host())
+    except (ValueError,OSError,KeyError):
+        return False
+
+
+def local_addresses():
+    """Offer only assigned private IPv4 addresses. Never bind the wildcard address."""
+    blocks = [ipaddress.ip_network(b) for b in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')]
+    try:
+        ips = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+        return sorted({row[4][0] for row in ips if any(ipaddress.ip_address(row[4][0]) in b for b in blocks)})
+    except OSError:
+        return []
+
+
+def invite(voice=False,share=False,session='',portable=False,mem0=False,fleet=False,local=''):
+    if local and (local not in local_addresses() or not voice or portable):
+        raise ValueError('Select a private interface and authorize this device')
     if not re.fullmatch(r'jarvis-[a-zA-Z0-9_.-]{1,85}',session): session='jarvis-mobile-'+secrets.token_hex(8)
     code=secrets.token_urlsafe(32)
     with lock:
         invitations.clear()
-        invitations[code]=(time.monotonic()+300,voice,share,session,portable,mem0 and share and portable,fleet and portable)
-    return ('J5|' if portable else 'J4|')+host().split('@')[-1]+'|'+pin+'|'+code
+        invitations[code]=(time.monotonic()+300,voice,share,session,portable,mem0 and share and portable,fleet and portable,local)
+    return ('J5|' if portable else 'J4|')+(local or host().split('@')[-1])+'|'+pin+'|'+code
 
-def pair(code,extra=None):
+def pair(code,extra=None,local=''):
     with lock:
         v=invitations.pop(code,None)
-    if not v or time.monotonic()>v[0]: raise PermissionError()
+    if not v or time.monotonic()>v[0] or v[7]!=local: raise PermissionError()
+    if local:
+        token=secrets.token_urlsafe(32)
+        update(digest(token.encode()),dict(id='Android · 局域网 '+secrets.token_hex(3),voice=True,
+            local=local,session=v[3]))
+        return token
     if v[4]:
         if extra is None: raise PermissionError()
         token=secrets.token_urlsafe(32)
@@ -100,7 +126,7 @@ def retire(k):
         if d.get('cloud'):
             try:terminal.code_agent.profile(d['cloud']).unlink(missing_ok=True)
             except (OSError,ValueError):pass
-        board=d.get('board') or (None if d.get('cloud') else d['id'])
+        board=d.get('board') or (None if d.get('cloud') or d.get('local') else d['id'])
         if board:
             update(k,dict(id=board,retired=True))
         else:
@@ -176,12 +202,21 @@ class Page(BaseHTTPRequestHandler):
                 finally:
                     terminal.coding.release()
             return
+        if self.path=='/local':
+            address=data.get('address',[''])[0]
+            if not address or address not in local_addresses() or data.get('voice')!=['yes']:
+                return self.send_error(400)
+            try:
+                future=asyncio.run_coroutine_threadsafe(self.server.lan.open(address), self.server.loop)
+                future.result(5)
+            except (OSError,TimeoutError,ValueError):
+                return self.page('<h2>暂时无法直连</h2>请检查 Wi-Fi 和端口 28443 后重试。<p><a href="/">返回</a></p>')
+            code=invite(voice=True,local=address,session=data.get('session',[''])[0])
+            return self.qr(code)
         if self.path=='/invite':
+            if not has_relay(): return self.send_error(400)
             code=invite('voice' in data,'share' in data,data.get('session',[''])[0],'portable' in data and continuity.CERT.exists(),'mem0' in data,'fleet' in data)
-            out=io.BytesIO()
-            qrcode.make(code).save(out,format='PNG')
-            return self.page('<h2>在手机上扫一扫</h2><img width="296" src="data:image/png;base64,'+
-                base64.b64encode(out.getvalue()).decode()+'"><p>仅限本人，五分钟内有效一次。二维码包含临时授权，请勿分享。</p><details><summary>手动连接串</summary><textarea readonly>'+html.escape(code)+'</textarea></details><a href="/">返回设备中心</a>')
+            return self.qr(code)
         if self.path in ('/notes','/save-note'):
             key=data.get('key',[''])[0]
             g=grants().get(key,{})
@@ -204,6 +239,11 @@ class Page(BaseHTTPRequestHandler):
             with lock: invitations.clear()
         else: return self.send_error(404)
         self.send_response(303);self.send_header('Location','/');self.end_headers()
+    def qr(self,code):
+        out=io.BytesIO()
+        qrcode.make(code).save(out,format='PNG')
+        return self.page('<h1>用 Jarvis 扫码</h1><p>在 Android 打开「连接手机」，扫描下方二维码。</p><img width="296" alt="五分钟内有效的配对码" src="data:image/png;base64,'+
+            base64.b64encode(out.getvalue()).decode()+'"><p>仅限本人，五分钟内有效一次。请勿转发。</p><details><summary>手动连接串</summary><textarea readonly>'+html.escape(code)+'</textarea></details><a href="/">返回设备中心</a>')
     def do_GET(self):
         if self.headers.get('Host')!=ORIGIN[7:] or self.path!='/': return self.send_error(403)
         field='<input type=hidden name=csrf value="'+CSRF+'">'
@@ -221,18 +261,29 @@ class Page(BaseHTTPRequestHandler):
         phones=''.join('<form method=post action="/revoke">'+field+
           '<input type=hidden name=key value="'+key+'">'+html.escape(d['id'])+(' · mem0' if d.get('mem0') else '')+(' · 语音与工具' if d['voice'] else ' · 任务')+
           (' <button formaction=/notes>随身记忆</button>' if d.get('cloud') and d.get('share') else '')+' <button>撤销</button></form>' for key,d in grants().items() if not d.get('retired'))
-        self.page('<h1>设备中心</h1>'+devices+'<hr><h2>连接 Android</h2><form method=post action="/invite">'+field+portable+
+        addresses=local_addresses()
+        options=''.join('<option>'+ip+'</option>' for ip in addresses)
+        lan=('<form method=post action="/local">'+field+'<h2>同一 Wi-Fi 直连</h2>'
+             '<p>保持电脑和 Jarvis 在线，无需服务器或开发板。仅在可信家庭网络使用，允许 Windows 专用网络访问。换网后地址改变需重新配对。</p>'
+             '<label>电脑地址 <select name=address>'+options+'</select></label>'
+             '<label><input type=checkbox name=voice value=yes required> 允许本人手机使用电脑的语音、文字和智能体工具</label>'+share_session+
+             '<p>录音发至本机，文字和相关记忆会发送给所选模型。</p><button>生成直连二维码</button></form>' if addresses else
+             '<p>未找到局域网地址。请连接 Wi-Fi，再刷新此页。</p>')
+        cloud=('<h2>服务器连接</h2>'+devices+'<form method=post action="/invite">'+field+portable+
           '<label><input type=checkbox name=fleet> 开放跨端插件（随身模式）。允许读取设备信息、统计项目文件。开启共享记忆后，可用 X3 资料库。确认后可保存项目记录、支出及向电脑交付文本或周报。</label>'+
           '<label><input type=checkbox name=share> 允许读写共享记忆与提醒</label>'+
           ('<label><input type=checkbox name=mem0> 双向同步 mem0（需同时开启随身模式和共享）。将电脑最近 24 条长期记忆同步到 VPS 和所选模型，并把手机笔记导入电脑。撤销时移除同步副本。</label>' if continuity.CERT.exists() else '')+
           '<label><input type=checkbox name=voice> 允许语音、文字和电脑智能体工具</label>'+share_session+
           '<p>只给自己的手机开启语音。授权后可以调用桌面工具，文本和相关记忆会发送给模型服务商。</p>'+
-          '<button>生成配对二维码</button></form><form method=post action="/close">'+field+'<button>取消未使用的二维码</button></form>'+
-          phones+'<p><a href="https://127.0.0.1:19443/">管理任务与共享权限 ↗</a></p>'+
+          '<button>生成配对二维码</button></form>') if has_relay() else ''
+        self.page('<h1>连接手机</h1>'+(cloud+'<hr>' if cloud else '')+lan+
+          '<form method=post action="/close">'+field+'<button class=minor>取消未使用的二维码</button></form>'+
+          ('<hr><h2>已配对</h2>'+phones if phones else '')+
+          ('<p><a href="https://127.0.0.1:19443/">管理任务与共享权限 ↗</a></p>' if board_online else '')+
           '<hr><details><summary>网关维护</summary><p>手机会短暂断开，未使用的二维码会失效。保留设备配对、密钥与开机设置。</p>'+
           '<form method=post action="/restart">'+field+'<button name=confirm value=restart>重启本机网关</button></form></details>')
     def page(self,body):
-        data=('<!doctype html><html lang=zh><meta charset=utf-8><title>Jarvis · 设备中心</title><style>body{background:#0b1017;color:#edf1fa;font:16px/1.65 system-ui;margin:6vh auto;max-width:520px;padding:24px}b,a{color:#74e4ca}p{color:#b3c2d7}label{display:block;padding:6px 0}button{cursor:pointer;border:0;padding:11px 18px;border-radius:20px;background:#85eed3;color:#0d2420;font-weight:bold;margin:6px 0}hr{border:1px solid #24303e}</style><b>JARVIS　/　MESH</b>'+body+'</html>').encode()
+        data=('<!doctype html><html lang=zh><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Jarvis · 设备中心</title><style>body{background:#0b1017;color:#edf1fa;font:16px/1.65 system-ui;margin:6vh auto;max-width:520px;padding:24px}b,a{color:#74e4ca}p{color:#b3c2d7}label{display:block;padding:6px 0}button{cursor:pointer;border:0;padding:11px 18px;border-radius:20px;background:#85eed3;color:#0d2420;font-weight:bold;margin:6px 0}hr{border:1px solid #24303e}body{background:#101216;margin:5vh auto;font-size:15px;color:#f2f4f9}b{letter-spacing:3px}h1{font-size:30px;margin:4px 0 24px}h2{font-size:18px}form,details{background:#1a1e26;border-radius:20px;padding:16px 20px;margin-bottom:12px}form h2{margin:0}label,summary{cursor:pointer}button,select,textarea{font:inherit;font-weight:500;border-radius:12px}input{accent-color:#819fff}button{background:#aeccff;color:#101830;width:100%}button:hover{filter:brightness(1.1)}select,textarea{padding:6px 10px;background:#101216;color:white}select{margin-left:12px}textarea{width:95%}img{display:block;margin:20px auto;border-radius:16px;max-width:100%}.minor,form[action="/close"]{padding:0;background:none;color:#a5b3c8;font-size:14px}hr{border:0;border-top:1px solid #292f39;margin:24px 0}a,b{color:#a7c8ff}</style><b>JARVIS · 0.9</b>'+body+'</html>').encode()
         self.send_response(200)
         self.send_header('Content-Type','text/html; charset=utf-8')
         self.send_header('Cache-Control','no-store')
@@ -251,7 +302,7 @@ async def voice_events(ws,send):
         if e.get('type') in EVENTS:
             await send({k:e[k] for k in ('type','text','data','sample_rate','interrupted','auto_interrupt','speaking') if k in e})
 
-async def handle(reader,writer):
+async def handle(reader,writer,local=''):
     ws=pump=None
     async def send(data):
         writer.write(json.dumps(data,ensure_ascii=False,separators=(',',':')).encode()+b'\n')
@@ -271,10 +322,10 @@ async def handle(reader,writer):
         first=await read(8)
         token=first.get('token','')
         extra={}
-        if 'code' in first: token=await asyncio.to_thread(pair,first['code'],extra)
+        if 'code' in first: token=await asyncio.to_thread(pair,first['code'],extra,local)
         key=digest(token.encode())
         grant=grants().get(key)
-        if not grant or grant.get('retired'): raise PermissionError()
+        if not grant or grant.get('retired') or grant.get('local','')!=local: raise PermissionError()
         portable='cloud' in grant
         authorized=time.monotonic() if extra else float('-inf')
         async def validate():
@@ -286,13 +337,17 @@ async def handle(reader,writer):
                 raise
             authorized=time.monotonic()
         await validate()
-        client=None if portable else board_client(token)
+        client=None if portable or local else board_client(token)
         visible=False
         async def snapshot():
             nonlocal verified,client
             verified=time.monotonic()
             payload=dict(type='state',devices=[dict(name='Windows',role='worker',online=True)],
                          environment={},notes=[],alerts=[],tasks=[],planner=False)
+            if local:
+                payload['lan']=True
+                payload['desktopVoice']=voice_online
+                payload['devices'].append(dict(name='Android',role='phone',online=True))
             if portable and board_online and client is None:
                 client=await asyncio.to_thread(enrol_board,key,grant)
             if client and (board_online or not portable):
@@ -406,33 +461,77 @@ def monitor():
         except (OSError,ValueError): board_online=False
         stop.wait(4)
 
+class LocalServers:
+    def __init__(self,context):
+        self.context=context
+        self.servers={}
+        self.pending=set()
+
+    async def open(self, address):
+        if address in self.servers: return
+        if address in self.pending or address not in local_addresses(): raise ValueError()
+        self.pending.add(address)
+        try:
+            handler=functools.partial(handle,local=address)
+            self.servers[address]=await asyncio.start_server(handler,address,28443,ssl=self.context,
+                ssl_handshake_timeout=6,limit=16384,backlog=16)
+        finally:
+            self.pending.remove(address)
+
+    async def cleanup(self,closing=False):
+        need=set()
+        if not closing:
+            with lock:
+                need.update(v[7] for v in invitations.values() if time.monotonic()<v[0] and v[7])
+                need.update(d['local'] for d in grants().values() if d.get('local'))
+            if need: need.intersection_update(await asyncio.to_thread(local_addresses))
+        for address in set(self.servers)-need:
+            listener=self.servers.pop(address)
+            listener.close()
+            await listener.wait_closed()
+        for address in need-set(self.servers):
+            try: await self.open(address)
+            except (ValueError,OSError): pass
+
+
 async def main():
     STATE.mkdir(exist_ok=True,parents=True)
-    server=await asyncio.start_server(handle,'127.0.0.1',19445,ssl=identity(),ssl_handshake_timeout=6,limit=16384)
+    lan=LocalServers(identity())
+    server=await asyncio.start_server(handle,'127.0.0.1',19445,ssl=lan.context,ssl_handshake_timeout=6,limit=16384)
     threading.Thread(target=monitor,daemon=True).start()
     threading.Thread(target=reconcile,daemon=True).start()
     worker=threading.Thread(target=terminal.serve,args=(stop,),daemon=True)
     worker.start()
     panel=ThreadingHTTPServer(('127.0.0.1',19446),Page)
-    threading.Thread(target=panel.serve_forever,daemon=True).start()
-    print('Device center',ORIGIN,flush=True)
+    panel.lan=lan
+    panel.loop=asyncio.get_running_loop()
+    panel_thread=threading.Thread(target=panel.serve_forever,daemon=True)
+    panel_thread.start()
+    if sys.stdout: print('Device center',ORIGIN,flush=True)
     with open(STATE/'mobile-relay.log','ab') as log:
         relay=threading.Thread(target=supervise,args=(stop,log),daemon=True)
-        relay.start()
+        if has_relay(): relay.start()
         attach=None
-        if (STATE/'auto.enabled').exists():
+        if (STATE/'auto.enabled').exists() and (STATE/'direct.txt').exists():
             from resume import attach as resume
             attach=asyncio.create_task(resume(lambda:board_online,stop))
         try:
             async with server:
+                ticks=0
                 while not restart_requested.is_set() and not (STATE/'mobile.stop').exists():
+                    if ticks%10==0:
+                        await lan.cleanup()
+                        if not worker.is_alive() or (relay.ident and not relay.is_alive()) or not panel_thread.is_alive():
+                            restart_requested.set()
+                    ticks+=1
                     await asyncio.sleep(.5)
         finally:
             stop.set()
             if attach: await attach
-            panel.shutdown()
+            if panel_thread.is_alive(): panel.shutdown()
             panel.server_close()
-            relay.join(8)
+            await lan.cleanup(closing=True)
+            if relay.ident: relay.join(8)
             if restart_requested.is_set():
                 # Finish an in-flight poll and any coding job it might have leased.
                 await asyncio.to_thread(worker.join)
@@ -446,6 +545,7 @@ async def main():
 def run_gateway():
     asyncio.run(main())
     if restart_requested.is_set() and not (STATE/'mobile.stop').exists():
+        if '--supervised' in sys.argv: raise SystemExit(75)
         os.execv(sys.executable,[sys.executable,'-B',str(Path(__file__).resolve())])
 
 if __name__=='__main__': run_gateway()

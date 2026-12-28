@@ -5,6 +5,14 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
+if (Test-Path "$root\runtime\tools\python\python.exe") {
+  . "$root\distribution\bootstrap.ps1"
+  Initialize-JarvisTools "$root\runtime"
+}
+if (Test-Path "$root\runtime\desktop.key") {
+  $secret = Get-Content "$root\runtime\desktop.key" -Raw | ConvertTo-SecureString
+  $env:DEEPSEEK_API_KEY = [System.Net.NetworkCredential]::new("", $secret).Password
+}
 
 Get-Content (Join-Path $root ".env") -Encoding utf8 | ForEach-Object {
   if ($_ -match '^\s*([A-Z0-9_]+)=(.*)$') {
@@ -101,7 +109,7 @@ if ($Ui -eq "web") {
 Push-Location (Join-Path $root "..\whispera\electron-app")
 try {
   if ($Ui -eq "react") {
-    npm run start:react
+    npm.cmd run start:react
   } else {
     npm start
   }

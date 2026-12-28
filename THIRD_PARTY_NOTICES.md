@@ -44,3 +44,29 @@ The installer downloads [MeloTTS](https://github.com/myshell-ai/MeloTTS) (MIT), 
 ### Android voice runtime
 
 The 64-bit Android build uses [Sherpa ONNX](https://github.com/k2-fsa/sherpa-onnx) 1.12.23, [Kotlin](https://github.com/JetBrains/kotlin) 2.1.21 and the bzip2 reader from [Apache Ant](https://ant.apache.org/) 1.10.15 under Apache-2.0. See [license](mesh/android/ZXING-LICENSE.txt). ONNX Runtime is distributed under the [MIT license](mesh/android/ORT-LICENSE.txt). The public APK fetches Chinese Zipformer and AISHELL-3 VITS models directly from [upstream](https://github.com/k2-fsa/sherpa-onnx/releases) on request. Review model and dataset terms for your application.
+
+## Provider icons
+
+Embedded SVGs from @lobehub/icons-static-svg 1.107.0 (https://github.com/lobehub/lobe-icons). Provider trademarks belong to their respective owners.
+
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -21,8 +21,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/Jarvis-0.8.0-Windows-x64.exe"><strong>Download for Windows</strong></a> ·
-  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/Jarvis-0.8.0-Android.apk"><strong>Android APK</strong></a> ·
+  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Windows-x64.exe"><strong>Download for Windows</strong></a> ·
+  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Android.apk"><strong>Android APK</strong></a> ·
   <a href="README.md">简体中文</a>
 </p>
 
@@ -38,23 +38,23 @@ Jarvis is an open-source, Chinese-first personal assistant. Use it on a Windows 
 
 ## Run on Windows
 
-1. Prepare Windows 10/11 x64, Node.js 22.19 or newer, Python 3.11 x64 and the `py` launcher. Desktop voice works without a phone, board or VPS.
-2. Download the [unsigned online installer](https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/Jarvis-0.8.0-Windows-x64.exe). Compare the output with [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/SHA256SUMS.txt).
+1. Prepare Windows 10/11 x64, at least 6 GB free disk space and internet access. Setup fetches private Node.js and Python runtimes.
+2. Download the [unsigned online installer](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Windows-x64.exe). Compare the output with [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/SHA256SUMS.txt).
 
    ```powershell
-   Get-FileHash .\Jarvis-0.8.0-Windows-x64.exe -Algorithm SHA256
+   Get-FileHash .\Jarvis-0.9.0-Windows-x64.exe -Algorithm SHA256
    ```
 
-3. Run the installer. It downloads dependencies and models. Supply your DeepSeek API key when prompted or set `DEEPSEEK_API_KEY`. The installer saves manually entered keys in a local `.env` file. New version directories do not automatically inherit previous keys, sessions or memories.
-4. Open the voice control or press `Ctrl + J` to type. The interface and bundled mobile speech models are designed for Chinese.
+3. Supply your DeepSeek API key or set `DEEPSEEK_API_KEY`. Windows protects newly entered keys. Close older versions before importing supported settings, sessions and memories. Keep your backup, including any legacy plaintext .env file.
+4. Click the microphone for continuous conversation, or select press-to-talk on the island. Existing preferences are retained. Press `Ctrl + J` to type.
 
 ## Connect Android
 
-The APK requires a paired gateway. First-time operators should follow the [deployment guide in Chinese](mesh/MOBILE.md) to set up the desktop gateway, relay and portable service. The reference deployment uses Windows, a Debian VPS and an RDK X3. No public server or API credits are bundled.
+On the same trusted Wi-Fi network, leave your PC running for direct pairing. For independent use follow the [self-hosting guide](mesh/MOBILE.md). No public server or API credits are bundled.
 
-1. On the PC, open the device center (设备中心). Select portable mode (随身模式) and grant only the permissions you need. Voice and tools, shared memory, plugins and mem0 sync have separate controls.
-2. Install the [Android APK](https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/Jarvis-0.8.0-Android.apk) on Android 8+ with arm64-v8a or x86_64. Tap 连接手机 and scan your single-use QR code within five minutes. Keep the code private.
-3. Send a text first. For foreground voice, allow microphone access and reserve 600 MB for the initial model download and extraction (about 172 MB over the network).
+1. On your PC open the device center (设备中心), authorize your phone and generate a local QR code. Select portable mode only for a provisioned server.
+2. Install the [Android APK](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Android.apk) on Android 8+ with arm64-v8a or x86_64. Tap 连接手机 and scan your single-use QR code within five minutes. Keep the code private.
+3. Send a text first. Direct mode processes speech on the PC. For portable mode reserve 600 MB on the phone for speech models (about 172 MB downloaded).
 
 With the portable service running, you can turn off your PC and still use phone conversations, shared notes and reminders. Desktop tools require the PC to be online. A separately configured X3 can keep project records and generate weekly reports.
 
@@ -72,8 +72,8 @@ Add a timeline entry containing `meeting` on the phone. Within an hour, create `
 
 The default reasoning provider, DeepSeek, receives relevant text, context and memory extracts. Authorized tools may send document excerpts or source code. Provider fees may apply. The operator of your VPS can read the portable data stored there. Review [security guidance](SECURITY.md) before granting access to personal devices or repositories.
 
-The [full desktop source bundle](https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/Jarvis-0.8.0-Resources.zip) pairs Jarvis with [Whispera](https://github.com/AVIDS2/Whispera/tree/v0.8.0). The automatic GitHub source archive only includes this repository. [Pi](https://github.com/earendil-works/pi) owns the desktop session and tools. [Mem0](https://github.com/mem0ai/mem0) provides optional long-term memory.
+The [full desktop source bundle](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Resources.zip) pairs Jarvis with [Whispera](https://github.com/AVIDS2/Whispera/tree/v0.9.0). The automatic GitHub source archive only includes this repository. [Pi](https://github.com/earendil-works/pi) owns the desktop session and tools. [Mem0](https://github.com/mem0ai/mem0) provides optional long-term memory.
 
-[All downloads](https://github.com/AVIDS2/jarvis/releases/tag/v0.8.0) · [Desktop guide](GUIDE.md) · [Workspace](mesh/WORKSPACE.md) · [Plugins](mesh/AGENT.md) · [Contributing](CONTRIBUTING.md)
+[All downloads](https://github.com/AVIDS2/jarvis/releases/tag/v0.9.0) · [Desktop guide](GUIDE.md) · [Workspace](mesh/WORKSPACE.md) · [Plugins](mesh/AGENT.md) · [Contributing](CONTRIBUTING.md)
 
 Original integrations and extensions are available under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for upstream licenses.

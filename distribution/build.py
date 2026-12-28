@@ -12,7 +12,7 @@ here = Path(__file__).resolve().parent
 root = here.parent
 out = Path(sys.argv[1]).resolve()
 out.mkdir(parents=True,exist_ok=True)
-prefix = "Jarvis-0.8.0"
+prefix = "Jarvis-0.9.0"
 archive = out / (prefix + "-Resources.zip")
 exe = out / (prefix + "-Windows-x64.exe")
 for repo in (root, root.parent / "whispera"):
@@ -51,10 +51,11 @@ with tempfile.TemporaryDirectory() as staging:
                 raise ValueError("Missing required source: " + member)
         assert z.read("whispera/electron-app/renderer-react/public/character-scene.js") == (here/"scene.js").read_bytes()
         print("Checked source files:",len(z.namelist()))
+voiceIcon=root.parent/"whispera/electron-app/build/icon.ico"
 compiler = Path(os.environ["WINDIR"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-subprocess.run([str(compiler),"/nologo","/platform:x64","/target:exe","/optimize",
+subprocess.run([str(compiler),"/nologo","/platform:x64","/win32icon:"+str(voiceIcon),"/target:winexe","/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll","/reference:System.Security.dll","/optimize",
                 "/reference:System.IO.Compression.FileSystem.dll","/out:"+str(exe),
-                "/resource:"+str(archive)+",desktop.zip",str(here/"Jarvis.cs")],check=True)
+                "/resource:"+str(archive)+",desktop.zip",str(here/"Jarvis.cs"),str(here/"Welcome.cs")],check=True)
 extracted = Path(subprocess.check_output([str(exe),"--check"],text=True).strip())
 with zipfile.ZipFile(archive) as z:
     for name in z.namelist():

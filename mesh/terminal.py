@@ -30,7 +30,7 @@ def board():
         a=direct().call('state')['ambient']
         return f"芯片 {float(a['soc_c']):.1f} °C · 可用内存 {int(a['free_mb'])} MiB"
     except (OSError,KeyError,TypeError,ValueError):pass
-    target=json.loads((STATE/'endpoints.json').read_text('utf-8-sig'))['x3']
+    target=json.loads((STATE/'endpoints.json').read_text('utf-8-sig')).get('x3','')
     if not re.fullmatch(r'[a-z_][a-z0-9_-]*@[0-9.]+',target):raise ValueError()
     cmd="cat /sys/class/thermal/thermal_zone0/temp; awk '/MemAvailable/{print $2}' /proc/meminfo; cut -d ' ' -f1 /proc/loadavg"
     env=os.environ.copy()

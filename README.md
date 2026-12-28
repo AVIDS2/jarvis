@@ -21,12 +21,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/Jarvis-0.8.0-Windows-x64.exe"><strong>下载 Windows x64</strong></a> ·
-  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/Jarvis-0.8.0-Android.apk"><strong>下载 Android APK</strong></a> ·
+  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Windows-x64.exe"><strong>下载 Windows x64</strong></a> ·
+  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Android.apk"><strong>下载 Android APK</strong></a> ·
   <a href="README.en.md">English</a>
 </p>
 <p align="center">
-  <a href="#快速开始">快速开始</a> · <a href="#试一次跨端提醒">跨端示例</a> · <a href="mesh/WORKSPACE.md">工作台</a> · <a href="mesh/MOBILE.md">配对与部署</a> · <a href="GUIDE.md">开发指南</a> · <a href="https://github.com/AVIDS2/jarvis/releases/tag/v0.8.0">更新日志</a>
+  <a href="#快速开始">快速开始</a> · <a href="#试一次跨端提醒">跨端示例</a> · <a href="mesh/WORKSPACE.md">工作台</a> · <a href="mesh/MOBILE.md">配对与部署</a> · <a href="GUIDE.md">开发指南</a> · <a href="https://github.com/AVIDS2/jarvis/releases/tag/v0.9.0">更新日志</a>
 </p>
 
 Jarvis 是一款中文优先、可自托管的开源语音助手。Windows 和 Android 共用灵动岛界面。你可以只用电脑和它说话，也可以把手机通知、电脑文件和定时计划放到一起，让它在合适的时候提醒你。
@@ -46,23 +46,23 @@ Jarvis 是一款中文优先、可自托管的开源语音助手。Windows 和 A
 
 ### 只用 Windows
 
-1. 准备 Windows 10/11 x64、Node.js 22.19+、Python 3.11 x64 和 Python 启动器 `py`。桌面语音可独立运行，无需手机、开发板或 VPS。
-2. 下载 [Windows 安装程序](https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/Jarvis-0.8.0-Windows-x64.exe)。程序未签名，请用 PowerShell 核对 [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/SHA256SUMS.txt) 后运行。
+1. 准备 Windows 10/11 x64 和至少 6 GB 可用空间。安装器自动下载专用 Node.js 和 Python，首次安装需要联网。
+2. 下载 [Windows 安装程序](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Windows-x64.exe)。程序未签名，请用 PowerShell 核对 [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/SHA256SUMS.txt) 后运行。
 
    ```powershell
-   Get-FileHash .\Jarvis-0.8.0-Windows-x64.exe -Algorithm SHA256
+   Get-FileHash .\Jarvis-0.9.0-Windows-x64.exe -Algorithm SHA256
    ```
 
 3. 首次启动联网安装依赖和语音模型。按提示填入自己的 DeepSeek API 密钥，或提前设置 `DEEPSEEK_API_KEY`。升级前先看[数据保存与迁移说明](GUIDE.md#windows-x64-安装)。
-4. 点灵动岛开始语音对话。想手动控制录音时，点右侧上拉箭头，选择「按住说话」。按住中央按钮录音，松开发送，滑出后松手取消。也可以按 `Ctrl + J` 输入文字。
+4. 新用户默认连续对话，点麦克风开始。旧用户沿用原选择。点灵动岛右侧的语音模式切换「连续对话」或「按住说话」。按住时松开发送，滑出取消。按 `Ctrl + J` 可输入文字。
 
 ### 加入 Android
 
-> **APK 需要配对。** 已有随身服务的用户直接扫码。首次自托管请先按[多端部署指南](mesh/MOBILE.md#首次部署)配置电脑网关、中继和随身服务。安装包不附带公共服务器或推理额度。
+> **两种连接方式**　同一 Wi-Fi 直连需要电脑在线。电脑关机后使用手机需另行[自托管随身服务](mesh/MOBILE.md)。不附带公共服务器或推理额度。
 
-1. 在电脑的「跨端设备 → 设备中心」勾选「随身模式」和需要的权限，再生成一次性二维码。语音与工具、共享记忆、跨端插件、mem0 同步分别授权。
-2. 在 Android 8+ 的 64 位 ARM 或 x86 设备安装 [APK](https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/Jarvis-0.8.0-Android.apk)，点「连接手机」，五分钟内扫码。请勿转发二维码。
-3. 先发一条文字消息，再开启麦克风。首次语音需下载约 172 MB 模型，建议预留 600 MB 空间。切到后台会停止录音和朗读。
+1. 在电脑「跨端设备 → 设备中心」选择同一 Wi-Fi 直连，核对地址，授权本人手机使用电脑工具并生成直连二维码。已有随身服务可改选随身模式。
+2. 在 Android 8+ 的 64 位 ARM 或 x86 设备安装 [APK](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Android.apk)，点「连接手机」，五分钟内扫码。请勿转发二维码。
+3. 先发文字，再允许麦克风。直连由电脑处理语音。随身模式使用手机语音，首次下载约 172 MB 模型，建议预留 600 MB。切到后台停止录音和朗读。
 
 **电脑关机后**，已配对的手机仍能通过自有 VPS 对话、查随身记忆、接收提醒。电脑文件和编程任务需要电脑上线。X3 可以独立生成周报，ESP32-C3 仅用于可选的硬件输入。
 
@@ -96,13 +96,13 @@ Jarvis 是一款中文优先、可自托管的开源语音助手。Windows 和 A
 
 ## 下载与开发
 
-| v0.8.0 资源 | 用途 |
+| v0.9.0 资源 | 用途 |
 | --- | --- |
-| [Resources.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/Jarvis-0.8.0-Resources.zip) | 完整桌面源码，含 Jarvis 和配套 Whispera。GitHub 自动生成的 Source code 只含本仓库。 |
-| [Mesh.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/Jarvis-0.8.0-Mesh.zip) | 多端配套源码，含网关、随身服务和板端组件 |
-| [Browser.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.8.0/Jarvis-0.8.0-Browser.zip) | 可选 Chromium 扩展，按域名授权或手动分享选中文字 |
+| [Resources.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Resources.zip) | 完整桌面源码，含 Jarvis 和配套 Whispera。GitHub 自动生成的 Source code 只含本仓库。 |
+| [Mesh.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Mesh.zip) | 多端配套源码，含网关、随身服务和板端组件 |
+| [Browser.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Browser.zip) | 可选 Chromium 扩展，按域名授权或手动分享选中文字 |
 
-[Whispera](https://github.com/AVIDS2/Whispera/tree/v0.8.0) 处理实时音频和灵动岛。[Pi](https://github.com/earendil-works/pi) 管理桌面会话和工具。[Mem0](https://github.com/mem0ai/mem0) 提供可选长期记忆。跨端任务通过设备授权分发，结果回到任务页。
+[Whispera](https://github.com/AVIDS2/Whispera/tree/v0.9.0) 处理实时音频和灵动岛。[Pi](https://github.com/earendil-works/pi) 管理桌面会话和工具。[Mem0](https://github.com/mem0ai/mem0) 提供可选长期记忆。跨端任务通过设备授权分发，结果回到任务页。
 
 [桌面开发与语音验收](GUIDE.md) · [插件与智能体](mesh/AGENT.md) · [独立板端](mesh/EDGE.md) · [构建发行包](distribution/README.md) · [参与贡献](CONTRIBUTING.md)
 

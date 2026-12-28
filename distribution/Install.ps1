@@ -1,44 +1,56 @@
 param([switch]$SetupOnly, [switch]$LocalVoice)
-$ErrorActionPreference = "Stop"
-$root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$app = Join-Path $root "..\whispera\electron-app"
-$marker = Join-Path $root "runtime\desktop-installed"
-$envFile = Join-Path $root ".env"
-if ($LocalVoice -and (!(Get-Command git -ErrorAction SilentlyContinue) -or !(Get-Command uv -ErrorAction SilentlyContinue))) {
-  throw "Install Git and uv for --local-voice, or run without this option for MeloTTS."
-}
-if (!(Test-Path -LiteralPath $marker)) {
-  Write-Host "Jarvis streams chat and memory extraction to DeepSeek. Speech and memory storage are local."
-  Write-Host "The desktop agent has access to local tools. Use only on your own computer."
-  if (!(Get-Command node -ErrorAction SilentlyContinue)) { throw "Install Node.js 22.19+ from nodejs.org" }
-  node -e "const [a,b]=process.versions.node.split('.').map(Number); if(a<22||a===22&&b<19)process.exit(1)"
-  if ($LASTEXITCODE) { throw "Install Node.js 22.19 or newer" }
-  if (Get-Command py -ErrorAction SilentlyContinue) { py -3.11 --version }
-  else { python -c "import sys; assert sys.version_info[:2] == (3,11)" }
-  if ($LASTEXITCODE) { throw "Install Python 3.11 x64 from python.org" }
-  foreach ($dir in @((Join-Path $root "agent-bridge"), $app, (Join-Path $app "renderer-react"))) {
-    Push-Location $dir
-    try {
-      npm.cmd ci --no-audit --no-fund --prefer-offline
-      if ($LASTEXITCODE) { throw "npm ci failed in $dir" }
-    } finally { Pop-Location }
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$app = Join-Path $root '..\whispera\electron-app'
+$runtime = Join-Path $root 'runtime'
+$marker = Join-Path $runtime 'desktop-installed'
+$envFile = Join-Path $root '.env'
+. "$PSScriptRoot\bootstrap.ps1"
+[IO.Directory]::CreateDirectory($runtime) | Out-Null
+$guard = [IO.File]::Open("$runtime\install.lock",'OpenOrCreate','ReadWrite','None')
+try {
+  Write-Output 'J9:tools'
+  if (!(Test-Path $marker) -and [IO.DriveInfo]::new([IO.Path]::GetPathRoot($runtime)).AvailableFreeSpace -lt 6GB) {
+    throw 'J9:space'
   }
-  & (Join-Path $root "setup-streaming.ps1")
-  if (!(Test-Path (Join-Path $app "renderer-react\dist\index.html"))) { throw "Missing renderer" }
-  New-Item -ItemType File -Path $marker -Force | Out-Null
-}
-if ($LocalVoice) {
-  & (Join-Path $root "setup-local-voice.ps1")
-}
+  Initialize-JarvisTools $runtime
+  if (!(Test-Path $marker)) {
+    foreach ($dir in @((Join-Path $root 'agent-bridge'), $app, (Join-Path $app 'renderer-react'))) {
+      Write-Output 'J9:desktop'
+      Push-Location $dir
+      try {
+        if (!(Test-Path 'node_modules\.jarvis-ready')) {
+          npm.cmd ci --no-audit --no-fund --prefer-offline
+          if ($LASTEXITCODE) { throw "npm ci failed in $dir" }
+          New-Item -ItemType File 'node_modules\.jarvis-ready' -Force | Out-Null
+        }
+      } finally { Pop-Location }
+    }
+    Write-Output 'J9:mobile'
+    & "$root\setup-mobile.ps1" -PrepareOnly
+    Write-Output 'J9:packages'
+    & "$root\setup-streaming.ps1"
+    if (!(Test-Path (Join-Path $app 'renderer-react\dist\index.html'))) { throw 'Missing renderer' }
+    Write-Output 'J9:upgrade'
+    & $env:JARVIS_BOOTSTRAP_PY -B "$PSScriptRoot\migrate.py"
+    if ($LASTEXITCODE) { throw 'Cannot verify profile migration' }
+    New-Item -ItemType File -Path $marker -Force | Out-Null
+  }
+  if ($LocalVoice) {
+    Write-Output 'J9:optional'
+    & "$root\setup-local-voice.ps1"
+  }
+} finally { $guard.Dispose() }
 if ($SetupOnly) { return }
 if (!(Test-Path $envFile)) {
-  $lines = @("JARVIS_PORT=3030", "JARVIS_ASSISTANT_NAME=Jarvis", "JARVIS_VOICE_PROFILE=streaming")
-  if (!$env:DEEPSEEK_API_KEY) {
-    $key = Read-Host "DeepSeek API key (saved locally in jarvis\.env)" -AsSecureString
-    $plain = [System.Net.NetworkCredential]::new("", $key).Password.Trim()
-    if (!$plain -or $plain -match "\s") { throw "Missing or invalid key" }
-    $lines += "DEEPSEEK_API_KEY=$plain"
+  if (!$env:DEEPSEEK_API_KEY -and !(Test-Path "$runtime\desktop.key")) {
+    $key = Read-Host 'DeepSeek API key' -AsSecureString
+    if ($key.Length -lt 8) { throw 'Missing API key' }
+    ConvertFrom-SecureString $key | Set-Content -Path "$runtime\desktop.key" -Encoding Ascii -NoNewline
   }
-  [IO.File]::WriteAllLines($envFile, [string[]]$lines, [Text.UTF8Encoding]::new($false))
+  [IO.File]::WriteAllLines($envFile, [string[]]@('JARVIS_PORT=3030','JARVIS_ASSISTANT_NAME=Jarvis','JARVIS_VOICE_PROFILE=streaming'), [Text.UTF8Encoding]::new($false))
 }
-& (Join-Path $root "run.ps1")
+if (!(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 19446 -State Listen -ErrorAction SilentlyContinue)) {
+  Start-Process -FilePath "$runtime\mobile-env\Scripts\pythonw.exe" -ArgumentList @('-B', ('"'+$root+'\mesh\gateway.py"')) -WorkingDirectory $root -WindowStyle Hidden
+}
+& "$root\run.ps1"
