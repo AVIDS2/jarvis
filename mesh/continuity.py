@@ -12,6 +12,9 @@ from launch import STATE, archive, vps_args, physical_sources
 from relay import host
 from standby import PORT
 
+def thread_id(cloud):
+    return 'jarvis-sync-'+hashlib.sha256(('thread:'+cloud).encode()).hexdigest()[:24]
+
 ADMIN = STATE/'continuity.admin'
 EDGE = STATE/'edge.credential'
 CERT = STATE/'continuity.crt'
@@ -80,10 +83,10 @@ if ! test -x sdk/bin/node; then
    rm node.tar.xz
   )
 fi
-if ! grep -Eq '"version": *"1[.]12[.]0"' sdk/node_modules/@earendil-works/pi-agent-core/package.json; then
+if ! grep -Eq '"version": *"1[.]12[.]0"' sdk/node_modules/@earendil-works/pi-coding-agent/package.json; then
   (cd sdk
    umask 022
-   PATH=$PWD/bin:$PATH npm install --no-fund --no-audit --ignore-scripts --save-exact @earendil-works/pi-ai@1.12.0 @earendil-works/pi-agent-core@1.12.0 >&2)
+   PATH=$PWD/bin:$PATH npm install --no-fund --no-audit --ignore-scripts --save-exact @earendil-works/pi-ai@1.12.0 @earendil-works/pi-agent-core@1.12.0 @earendil-works/pi-coding-agent@1.12.0 >&2)
 fi
 chmod 755 sdk
 if test -e edge; then cmp -s edge "$temp/edge" || exit 24; fi

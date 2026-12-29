@@ -4,7 +4,7 @@ import {createAssistantMessageEventStream,getCurrentTools} from "@earendil-works
 import {runPortableAgent} from "./model-hub.mjs";
 
 test("Pi plans from each previous receipt, without a permission tool",async()=>{
-  const sequence=["x3|list","vps|list","pc|list"];
+  const sequence=Array.from({length:10},(_,i)=>["x3|list","vps|list","pc|list"][i%3]);
   const completed=[],deltas=[];
   const result=await runPortableAgent({
     history:[{role:"user",content:"列出各个交换区",timestamp:Date.now()}],

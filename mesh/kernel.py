@@ -189,8 +189,8 @@ class Kernel:
             'SELECT payload FROM jobs WHERE k=? ORDER BY rowid DESC LIMIT 32',(k,))]
 
     def log(self,k,j):
-        if j['kind'] not in fleet.CATALOG or j['kind']=='audit':return
-        action=' · '.join([j['origin'],j['name'],j['arg'] if j['kind']=='service' else '/'.join(s['site'] for s in j['steps']),j['state'],j['id'][:8]])
+        if not j.get('delegate') and (j['kind'] not in fleet.CATALOG or j['kind']=='audit'):return
+        action=' · '.join([j['origin']+(' → '+j['delegate'] if j.get('delegate') else ''),j['name'],j['arg'] if j['kind']=='service' else '/'.join(s['site'] for s in j['steps']),j['state'],j['id'][:8]])
         self.db.execute('INSERT INTO operations VALUES(?,?,?)',(k,int(time.time()),action))
         self.db.execute('DELETE FROM operations WHERE k=? AND rowid NOT IN (SELECT rowid FROM operations WHERE k=? ORDER BY rowid DESC LIMIT 120)',(k,k))
 
@@ -207,8 +207,13 @@ class Kernel:
                         (json.dumps(job,ensure_ascii=False),k,job['id']))
 
     def view(self,job):
-        return {'canClean':job['kind']=='workdir' and bool(job.get('manifest')) and time.time()-job['created']<600,**{n:job[n] for n in ('id','kind','name','state','created','arg','result','origin')},
+        return {'delegate':job.get('delegate'),'canClean':job['kind']=='workdir' and bool(job.get('manifest')) and time.time()-job['created']<600,**{n:job[n] for n in ('id','kind','name','state','created','arg','result','origin')},
                 'steps':[{n:s[n] for n in ('site','state','text','attempt')} for s in job['steps']]}
+
+    def can_delegate(self,k,site,kind):
+        # A node inherits this pairing's live policy. Never accept an origin from the model.
+        allowed=self.allowed(k)
+        return kind in allowed and (site=='phone' or site in allowed)
 
     def permissions(self,k):
         if 'service' not in self.allowed(k):return []
@@ -269,7 +274,8 @@ class Kernel:
         return dict(flow=self.store.flow.view(k) if self.store.flow else None,permissions=self.permissions(k),watches=watches,nextWeekly=schedule[0] if schedule else None,edge=edge,plugins=self.catalog(k),jobs=[self.view(j) for j in sorted(self.jobs(k),key=lambda j:j['state'] not in ACTIVE)[:16]],
                     online=['vps']+[s for s in ('pc','phone','x3') if (edge if s=='x3' and self.edge_seen else now-self.online.get((k,s),0)<(14 if s=='pc' else 35))])
 
-    def submit(self,k,m,origin):
+    def submit(self,k,m,origin,delegate=None):
+        if delegate and not self.can_delegate(k,delegate,m["kind"]):raise ValueError()
         kind=m['kind']
         allowed=self.allowed(k)
         if kind not in allowed:raise ValueError()
@@ -281,7 +287,7 @@ class Kernel:
         prior=self.db.execute('SELECT payload FROM jobs WHERE k=? AND nonce=?',(k,nonce)).fetchone()
         if prior:
             job=json.loads(prior[0])
-            if (kind,arg)!=(job['kind'],job['arg']):raise ValueError()
+            if (kind,arg,delegate)!=(job['kind'],job['arg'],job.get('delegate')):raise ValueError()
             return job
         now=int(time.time())
         jobs=self.jobs(k)
@@ -300,7 +306,7 @@ class Kernel:
         selected=[v for v in sites.split() if kind!='health' or v in allowed]
         if kind in fleet.CATALOG:selected=fleet.plan(kind,arg,allowed)
         if not selected:raise ValueError()
-        job=dict(id=secrets.token_hex(10),kind=kind,name=name,arg=arg,created=now,origin=origin,
+        job=dict(delegate=delegate,id=secrets.token_hex(10),kind=kind,name=name,arg=arg,created=now,origin=origin,
                  state='confirm' if kind in WRITE else 'queued',result='',steps=[])
         if kind=='cleanup':
             site,uid=arg.split('|')
@@ -349,6 +355,11 @@ class Kernel:
         self.db.execute('INSERT INTO jobs VALUES(?,?,?,?)',(k,job['id'],nonce,json.dumps(job,ensure_ascii=False)))
         if self.store.flow:self.store.flow.changed(k)
         for old in [j for j in jobs if j['state'] not in ACTIVE][15:]:
+            # Keep the receipt linked to the conversation even after the job leaves the dashboard.
+            if self.db.execute("SELECT 1 FROM turns WHERE k=? AND instr(trace,?) LIMIT 1",(k,old['id'])).fetchone():
+                receipt={key:old[key] for key in ('id','kind','name','arg','state','result')}
+                self.db.execute('INSERT OR REPLACE INTO archived_receipts VALUES(?,?,?)',
+                    (k,old['id'],json.dumps(receipt,ensure_ascii=False)))
             self.db.execute('DELETE FROM jobs WHERE k=? AND id=?',(k,old['id']))
         return job
 
@@ -458,6 +469,8 @@ class Kernel:
                 if m['enabled']:disabled.discard(key)
                 else:
                     disabled.add(key)
+                    self.db.execute('DELETE FROM summaries WHERE k=?',(k,))
+                    self.db.execute("INSERT INTO history_generation VALUES(?,1) ON CONFLICT(k) DO UPDATE SET rev=rev+1",(k,))
                     if key in ('service','vps','x3'):
                         self.db.execute('DELETE FROM watches WHERE k=? AND (?=\'service\' OR arg LIKE ?)',(k,key,key+'|%'))
                     if key in ('proactive','context'):
@@ -478,13 +491,16 @@ class Kernel:
                     for j in self.jobs(k):
                         depends=j['kind'] in fleet.CATALOG and (any(s['site']==key for s in j['steps']) or
                             key=='library' and j['kind']=='transfer' and 'library' in j['arg'].split('|')[:2] or key=='code' and j['kind']=='release' or key=='workdir' and j['kind']=='cleanup')
-                        if j['state'] in ACTIVE and (depends or j['kind']==key or (j['kind']=='health' and any(s['site']==key for s in j['steps']))):
+                        if j['state'] in ACTIVE and (j.get('delegate')==key or depends or j['kind']==key or (j['kind']=='health' and any(s['site']==key for s in j['steps']))):
                             self.cancel(j,'插件已停用')
                             self.save(k,j)
                 self.db.execute('UPDATE controls SET disabled=? WHERE k=?',(json.dumps(sorted(disabled)),k))
                 return None
             j=next((j for j in self.jobs(k) if j['id']==m['id']),None)
             if not j:raise ValueError()
+            if op in ('approve','retry'):
+                if origin not in ('desktop','phone'):raise ValueError()
+                if j.get('delegate') and not self.can_delegate(k,j['delegate'],j['kind']):raise ValueError()
             if j['kind']=='service' and op=='approve' and self.access(k,j['arg'])!=j.get('unit'):raise ValueError()
             if j['kind']=='app' and op=='approve':
                 if origin!='phone' or m.get('review')!=j['arg'] or j['state']!='confirm' or 'app' not in self.allowed(k):raise ValueError()
@@ -492,7 +508,7 @@ class Kernel:
                 self.save(k,j)
                 return j
             if op=='retry' and j['state'] in ('cancelled','failed','partial'):
-                return self.submit(k,dict(kind=j['kind'],arg=j['arg'],nonce=m['nonce']),origin)
+                return self.submit(k,dict(kind=j['kind'],arg=j['arg'],nonce=m['nonce']),origin,j.get('delegate'))
             if op=='cancel' and j['state'] in ACTIVE:self.cancel(j,'已取消')
             elif op=='approve' and j['state']=='confirm' and j['kind']=='routine' and j['kind'] in self.allowed(k):
                 self.store.life.add(k,j['arg'])
@@ -553,6 +569,10 @@ class Kernel:
             # A large transfer must yield between blocks to interactive checks and commands.
             for j in sorted(reversed(self.jobs(k)),key=lambda job:job['kind']=='transfer'):
                 if j['state'] not in ('queued','running'):continue
+                if j.get('delegate') and not self.can_delegate(k,j['delegate'],j['kind']):
+                    self.cancel(j,'委派授权已撤销')
+                    self.save(k,j)
+                    continue
                 managed=j['kind'] in fleet.CATALOG
                 if j['kind']=='service':
                     try:authorized=self.access(k,j['arg'])==j.get('unit')

@@ -166,8 +166,30 @@ def serve(stop):
     finally:
         for link in links.values():link.close()
 
+def routes(directory):
+    return {d['id']:continuity.thread_id(d['cloud'])
+            for d in directory.values() if d.get('share') and d.get('voice')}
+
+def converse(action):
+    import secrets
+    directory=devices()
+    label=next(label for label,sid in routes(directory).items() if sid==action['session'].removesuffix('-phone'))
+    nonce=secrets.token_hex(16)
+    with continuity.dial() as sock:
+        sock.settimeout(340)
+        body=dict(op='converse',phone=action['session'].endswith('-phone'),key=directory[label]['cloud'],nonce=nonce,
+                  text=action['text'],admin=continuity.ADMIN.read_text().strip())
+        sock.sendall(json.dumps(body,ensure_ascii=False).encode()+b'\n')
+        with sock.makefile('rb') as stream:
+            while True:
+                event=json.loads(stream.readline(131072))
+                if event.get('turn')!=nonce:raise ValueError()
+                print(json.dumps(event,ensure_ascii=False),flush=True)
+                if event['type'] in ('assistant.completed','assistant.interrupted','error'):return
+
 def request(action):
     directory=devices()
+    if action.get('op')=='routes':return dict(routes=routes(directory))
     labels=list(directory)
     if not labels:return dict(type='ok',devices=[])
     label=action.pop('device','')
@@ -200,6 +222,9 @@ def follow(label):
 if __name__=='__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     try:
+        if len(sys.argv)>1 and sys.argv[1]=='converse':
+            converse(json.loads(sys.stdin.buffer.readline(65536)))
+            sys.exit(0)
         if len(sys.argv)>1 and sys.argv[1]=='follow':
             follow(json.loads(sys.stdin.buffer.readline(1024)))
             sys.exit(0)
@@ -217,7 +242,7 @@ if __name__=='__main__':
                     time.sleep(1.2)
                     result=next(j for j in request(dict(op='list'))['kernel']['jobs'] if j['id']==result['id'])
         else:
-            result=request(json.loads(sys.stdin.buffer.readline(8192)))
+            result=request(json.loads(sys.stdin.buffer.readline(65536)))
         print(json.dumps(result,ensure_ascii=False))
     except code_agent.ProjectError as exc:
         print(json.dumps(dict(error=str(exc))))

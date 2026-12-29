@@ -74,8 +74,15 @@ if (Test-Path -LiteralPath "$root\runtime\storage.json") {
   $env:JARVIS_MELO_DIR=Join-Path $storage "vits-melo-tts-zh_en"
 }
 if (-not $bridgeReady) {
-  Start-Process node -ArgumentList "bridge.mjs" -WorkingDirectory (Join-Path $root "agent-bridge") -WindowStyle Hidden
-  Start-Sleep -Milliseconds 500
+  $bridgeProcess = Start-Process node -ArgumentList "bridge.mjs" -WorkingDirectory (Join-Path $root "agent-bridge") -WindowStyle Hidden -PassThru
+  # Do not race the renderer's first session list on a cold Pi startup.
+  $deadline = [DateTime]::UtcNow.AddSeconds(20)
+  while (-not $bridgeProcess.HasExited -and [DateTime]::UtcNow -lt $deadline) {
+    try {
+      $health = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$bridgePort/health" -TimeoutSec 1 -ErrorAction Stop
+      if ($health.StatusCode -eq 200) { break }
+    } catch { Start-Sleep -Milliseconds 120 }
+  }
 }
 
 $webServer = $null

@@ -279,7 +279,7 @@ class Page(BaseHTTPRequestHandler):
           '<p>仅授权自己的手机。文字和相关记忆会发送给所选模型。仅使用任务时可不勾选。</p>'
           '<details><summary>其他权限</summary>'+
           '<label><input type=checkbox name=share> 共享记忆和提醒</label>'+
-          ('<p>启用共享会在随身服务器保存记忆和最近 8 轮对话。</p>'
+          ('<p>启用共享后，电脑和手机默认共用主对话。随身服务器保存共享原文和 Pi 摘要，清空或撤配时删除。本机私聊不会上传。</p>'
            '<label><input type=checkbox name=mem0> 与电脑长期记忆同步（需开启共享）</label>'
            '<p>最近 24 条电脑记忆同步到服务器和所选模型，手机笔记导入电脑。撤销时移除同步副本。</p>'
            '<label><input type=checkbox name=fleet> 使用跨端插件</label>'
@@ -428,7 +428,8 @@ async def handle(reader,writer,local=''):
                     except OSError:
                         await send(dict(type='error',text='请先在电脑上启动语音服务'))
                         continue
-                    await ws.send(json.dumps(dict(type='session.start',session_id=grant['session'],
+                    route=continuity.thread_id(grant['cloud'])+'-phone' if portable and grant.get('share') else grant['session']
+                    await ws.send(json.dumps(dict(type='session.start',session_id=route,
                                    client='jarvis-android',playback_feedback=True,logging_enabled=False,tts_options={})))
                     pump=asyncio.create_task(voice_events(ws,send))
                 if t=='pcm':

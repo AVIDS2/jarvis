@@ -96,7 +96,7 @@ class FlowTest(unittest.IsolatedAsyncioTestCase):
         for i in range(8):self.s.remember(self.k,str(i),'yes')
         self.f.submit(self.k,self.req,'phone')
         await asyncio.sleep(.02)
-        self.assertEqual(len(self.f.view(self.k)['turns']),8)
+        self.assertEqual(len(self.f.view(self.k)['turns']),9)
         self.s.clear_turns(self.k)
         self.model.pause.set()
         await self.f.runners[self.k]
@@ -112,6 +112,94 @@ class FlowTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.f.rows(self.k),[])
         self.assertNotIn(self.k,self.f.runners)
         self.assertEqual(len(self.model.inputs),1)
+
+    async def test_history_paging_compaction_and_forget(self):
+        for i in range(54):self.s.remember(self.k,str(i),'旧消息 '*180)
+        latest=self.f.view(self.k)
+        page=self.f.view(self.k,latest['before'])
+        self.assertEqual(page['turns'][-1]['seq']+1,latest['turns'][0]['seq'])
+        self.assertFalse(self.f.view(self.other,latest['before'])['turns'])
+        self.assertEqual(len(self.s.messages(self.k,'check')),110)
+        async def request(k,m,*args):
+            if m['type']=='compact':
+                self.assertEqual(len(m['messages']),108)
+                return dict(through=m['messages'][49]['seq'],text='最早代号白鹭')
+            self.assertTrue(any('白鹭' in item['content'] for item in m['messages']))
+            self.assertEqual(m['messages'][-3]['content'],'53')
+            return dict(answer='ok')
+        self.b.pi.request=request
+        self.f.submit(self.k,self.req,'pc')
+        await self.f.runners[self.k]
+        self.assertEqual(self.s.checkpoint(self.k)[0],25)
+        self.assertEqual(len(self.f.rows(self.k)),55)
+        self.s.clear_turns(self.k)
+        self.assertEqual(self.s.checkpoint(self.k)[0],0)
+        self.assertEqual(len(self.s.messages(self.k,'next')),2)
+
+    async def test_dashboard_eviction_does_not_erase_dialogue(self):
+        kernel=self.s.kernel
+        for i in range(18):
+            with self.s.db:
+                self.s.db.execute("UPDATE jobs SET payload=json_set(payload,'$.created',0) WHERE k=?",(self.k,))
+            job=kernel.act(self.k,dict(op='run',kind='briefing',arg='',nonce='receipt-'+str(i)),'desktop')
+            self.s.remember(self.k,'question '+str(i),'done',[job['id']])
+        self.assertEqual(len(self.f.view(self.k)['turns']),18)
+        self.assertEqual(self.s.messages(self.k,'next')[1]['content'],'question 0')
+        self.assertTrue(self.s.db.execute('SELECT 1 FROM archived_receipts').fetchone())
+        self.s.clear_turns(self.k)
+        self.assertFalse(self.s.db.execute('SELECT 1 FROM archived_receipts').fetchone())
+
+    async def test_paste_long_message(self):
+        self.model.pause.set()
+        text='跨端测试'*2000
+        self.f.submit(self.k,dict(self.req,text=text),'pc')
+        await self.f.runners[self.k]
+        self.assertEqual(self.model.inputs[0][-1]['content'],text)
+        self.assertEqual(self.f.view(self.k)['turns'][0]['question'],text)
+
+    async def test_cancel_while_compacting(self):
+        for i in range(20):self.s.remember(self.k,str(i),'test'*300)
+        async def request(k,m,*args):
+            self.s.clear_turns(k)
+            return dict(through=10,text='discard me')
+        self.b.pi.request=request
+        self.f.submit(self.k,self.req,'pc')
+        await self.f.runners[self.k]
+        self.assertEqual(self.s.checkpoint(self.k)[0],0)
+
+    async def test_delegate_inherits_permissions(self):
+        kernel=self.s.kernel
+        async def request(k,m,send,invoke):
+            self.assertFalse(any(p['key']=='delegate' for p in m['plugins']))
+            await invoke(dict(kind='note',arg='测试'))
+            return dict(answer='待确认')
+        self.b.pi.request=request
+        with self.s.db:
+            self.s.db.execute("INSERT INTO turns(k,uid,source,owner,phase,question,answer) VALUES(?,?,'phone','pc','running','test','')",(self.k,'parent-id'))
+        await self.f.execute(self.k,dict(uid='parent-id',owner='vps',question='写一条测试笔记'),[])
+        job=kernel.jobs(self.k)[0]
+        self.assertEqual((job['delegate'],job['state']),('vps','confirm'))
+        self.assertFalse(self.s.state(self.k)['notes'])
+        approve=dict(op='approve',id=job['id'])
+        with self.assertRaises(ValueError):kernel.act(self.k,approve,'agent')
+        with self.assertRaises(ValueError):kernel.act(self.other,approve,'desktop')
+        kernel.act(self.k,dict(op='toggle',kind='note',enabled=False),'phone')
+        with self.assertRaises(ValueError):kernel.act(self.k,approve,'desktop')
+        with self.assertRaises(ValueError):kernel.act(self.k,dict(op='retry',id=job['id'],nonce='retry-12345'),'desktop')
+        self.assertFalse(self.s.state(self.k)['notes'])
+
+    async def test_converse_stream(self):
+        self.model.pause.set()
+        async with await asyncio.start_server(self.b.handle,'127.0.0.1',0) as server:
+            address=server.sockets[0].getsockname()
+            reader,writer=await asyncio.open_connection(*address)
+            import json
+            writer.write(json.dumps(dict(admin='admin',key=self.k,op='converse',text='desktop',nonce='voice-test')).encode()+b'\n')
+            events=[json.loads(await asyncio.wait_for(reader.readline(),3)) for _ in range(3)]
+            self.assertEqual([e['type'] for e in events],['assistant.started','assistant.delta','assistant.completed'])
+            self.assertEqual(self.f.view(self.k)['turns'][0]['source'],'pc')
+            writer.close()
+            await writer.wait_closed()
 
     async def test_follow_is_read_only_and_replays_current_snapshot(self):
         async with await asyncio.start_server(self.b.handle,'127.0.0.1',0) as server:

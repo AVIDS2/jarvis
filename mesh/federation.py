@@ -38,14 +38,22 @@ class Federation:
     def rows(self,k):
         return self.db.execute('SELECT rowid,* FROM turns WHERE k=? ORDER BY rowid',(k,)).fetchall()
 
-    def view(self,k):
+    def view(self,k,before=9223372036854775807):
+        if type(before)!=int or not 0<before<=9223372036854775807:raise ValueError()
         if not self.enabled(k):return None
         allowed=self.s.kernel.allowed(k)
         jobs={j['id']:j for j in self.s.kernel.jobs(k) if j['kind'] in allowed}
         rows=[]
-        for t in self.rows(k):
+        size=0
+        more=None
+        for t in self.db.execute('SELECT rowid,* FROM turns WHERE k=? AND rowid<? ORDER BY rowid DESC',(k,before)):
             links=json.loads(t['trace'] or '[]')
-            if links and not all(v in jobs for v in links):continue
+            if any((self.s.receipt(k,jobs,v) or {}).get('kind') not in allowed for v in links):continue
+            cost=len((t['question']+t['answer']).encode())+len(links)*240+360
+            if rows and (size+cost>48000 or len(rows)>=32):
+                more=rows[-1]['seq']
+                break
+            size+=cost
             rows.append(dict(seq=t['rowid'],id=t['uid'] or str(t['rowid']),source=t['source'] or 'phone',
                 helpers=json.loads(t['helpers'] or '[]'),owner=t['owner'] or 'vps',stamp=t['stamp'],phase=t['phase'],question=t['question'],answer=t['answer'],
                 tasks=[dict(id=v,name=jobs[v]['name'],state=jobs[v]['state']) for v in links]))
@@ -53,7 +61,7 @@ class Federation:
         for site in ('phone','pc','x3'):
             if site=='phone' and k in self.phone or site in allowed and time.monotonic()-self.ready.get((k,site),-100)<16:
                 live.append(site)
-        return dict(nodes=live,turns=rows)
+        return dict(nodes=live,turns=rows[::-1],before=more,through=self.s.checkpoint(k)[0],generation=self.s.generation(k))
 
     def changed(self,k):
         if k in self.changes or not self.b.sessions.get(k):return
@@ -80,14 +88,14 @@ class Federation:
         if not isinstance(m['text'],str):raise ValueError()
         text=m['text'].strip()
         owner=m.get('owner','vps')
-        if not isinstance(uid,str) or not self.enabled(k) or not re.fullmatch(r'[A-Za-z0-9_-]{8,64}',uid) or not 1<=len(text)<=1200:
+        if not isinstance(uid,str) or not self.enabled(k) or not re.fullmatch(r'[A-Za-z0-9_-]{8,64}',uid) or not text:
             raise ValueError()
         if self.db.execute('SELECT 1 FROM submissions WHERE k=? AND nonce=?',(k,uid)).fetchone():
             self.publish(k)
             return False
         if owner not in self.view(k)['nodes'] or k in self.b.busy and k not in self.runners:raise ValueError()
         if len(self.runners)>=6 and k not in self.runners:raise ValueError()
-        pending=[r for r in self.rows(k) if r['phase'] in ('queued','running')]
+        pending=self.db.execute("SELECT 1 FROM turns WHERE k=? AND phase IN ('queued','running')",(k,)).fetchall()
         if len(pending)>=3:raise ValueError()
         stamp=int(time.time())
         with self.db:
@@ -95,7 +103,6 @@ class Federation:
             self.db.execute('INSERT INTO submissions VALUES(?,?,?)',(k,uid,stamp))
             self.db.execute("""INSERT INTO turns(k,uid,source,owner,phase,question,answer,stamp)
                 VALUES(?,?,?,?,'queued',?,'',?)""",(k,uid,source,owner,text,stamp))
-            self.db.execute('DELETE FROM turns WHERE k=? AND rowid NOT IN (SELECT rowid FROM turns WHERE k=? ORDER BY rowid DESC LIMIT 8)',(k,k))
         if stream:self.active[k,uid]=stream
         if k not in self.runners:
             self.b.busy.add(k)
@@ -138,7 +145,7 @@ class Federation:
     async def drain(self,k):
         try:
             while True:
-                row=next((t for t in self.rows(k) if t['phase']=='queued'),None)
+                row=self.db.execute("SELECT rowid,* FROM turns WHERE k=? AND phase='queued' ORDER BY rowid LIMIT 1",(k,)).fetchone()
                 if not row:return
                 uid=row['uid']
                 with self.db:self.db.execute("UPDATE turns SET phase='running' WHERE k=? AND uid=?",(k,uid))
@@ -197,21 +204,43 @@ class Federation:
             return await asyncio.wait_for(fut,9)
         finally:self.frames.pop((k,site),None)
 
+    async def context(self,k,uid,text,primary):
+        messages=self.s.messages(k,text,charge=primary)
+        if not primary:return messages
+        prior=[m for m in messages if 'seq' in m]
+        through,previous=self.s.checkpoint(k)
+        # Only probe the SDK for histories large enough to need compaction.
+        if len(json.dumps(prior,ensure_ascii=False).encode())+len(previous.encode())<16000:return messages
+        generation=self.s.generation(k)
+        revision=self.db.total_changes
+        result=await self.b.pi.request(k,dict(type='compact',messages=prior,previous=previous))
+        self.valid(k,uid)
+        if generation!=self.s.generation(k):raise ValueError()
+        if revision!=self.db.total_changes:
+            current=self.s.messages(k,text,False)
+            if prior!=[m for m in current if 'seq' in m]:return current
+            messages=current
+        if result.get('through') in {m['seq'] for m in prior} and result.get('text'):
+            with self.db:
+                self.db.execute('INSERT OR REPLACE INTO summaries VALUES(?,?,?)',(k,result['through'],result['text']))
+            return self.s.messages(k,text,False)
+        return messages
+
     async def execute(self,k,row,parent=None):
         uid,site,text=row['uid'],row['owner'],row['question']
-        messages=self.s.messages(k,text)
+        messages=await self.context(k,uid,text,parent is None)
         kernel=self.s.kernel
         plugins=[p for p in kernel.catalog(k) if p['enabled']]
         trace=[] if parent is None else parent
         helpers=[]
         if parent is not None:
-            plugins=[p for p in plugins if not p['confirm']]
-            messages[0]['content']+=' 你在'+site+'上作为协作节点。只读分析指定子问题，提供可供主节点核对的简短事实。'
+            plugins=[p for p in plugins if kernel.can_delegate(k,site,p['key'])]
+            messages[0]['content']+=' 你在'+site+'上作为协作节点。仅处理委派目标。写操作只可发起待确认请求，必须如实报告回执。权限与主节点相同。'
         else:
             peers=[v for v in self.view(k)['nodes'] if v!=site]
             if peers:
-                plugins.append(dict(key='delegate',name='委派一项只读子任务给另一个在线 Pi 节点',
-                   hint='终端|完整子任务。可用终端 '+','.join(peers)+'。仅在明确要求委派或需要另一节点独立分析时使用。'))
+                plugins.append(dict(key='delegate',name='向在线 Pi 节点委派子任务，写入须已授权并由用户确认',
+                   hint='终端|完整子任务。可用终端 '+','.join(peers)+'。用户指定委派时由该节点执行，不得绕过拒绝。'))
                 messages[0]['content']+=' 你正在'+site+'执行。用户明确指定其他节点协作或独立分析时用 kernel_delegate 委派，自行汇总结果。'
         permitted={p['key'] for p in plugins}
         answer=''
@@ -225,11 +254,11 @@ class Federation:
             self.publish(k,False)
         async def invoke(call):
             self.valid(k,uid)
-            if call['kind']=='progress':return kernel.snapshot(k)['jobs'][:5]
+            if call['kind']=='progress':return [job for job in kernel.snapshot(k)['jobs'] if job['kind'] in kernel.allowed(k)][:5]
             if call['kind'] not in permitted:raise ValueError()
             if call['kind']=='delegate':
                 peer,goal=call.get('arg','').split('|',1)
-                if peer not in peers or not goal.strip() or len(helpers)>=2 or len(goal)>600:raise ValueError()
+                if peer not in peers or not goal.strip() or len(goal)>600:raise ValueError()
                 helpers.append(dict(site=peer,phase='running'))
                 self.update(k,uid,helpers=json.dumps(helpers))
                 self.publish(k)
@@ -244,9 +273,11 @@ class Federation:
                 finally:
                     self.update(k,uid,helpers=json.dumps(helpers))
                     self.publish(k)
-            if len(trace)>=12:raise ValueError()
             nonce=hashlib.sha256((uid+':'+str(len(trace))).encode()).hexdigest()
-            job=kernel.act(k,dict(op='run',kind=call['kind'],arg=call.get('arg',''),nonce=nonce),'agent')
+            request=dict(op='run',kind=call['kind'],arg=call.get('arg',''),nonce=nonce)
+            if parent is None:job=kernel.act(k,request,'agent')
+            else:
+                with self.db:job=kernel.submit(k,request,'agent',site)
             trace.append(job['id'])
             self.update(k,uid,trace=json.dumps(trace))
             self.publish(k)
@@ -273,14 +304,13 @@ class Federation:
         event=await step('start',text=text,plugins=plugins)
         trail=[]
         count=0
-        for index in range(7):
+        while True:
             self.valid(k,uid)
             if event['type']!='infer' or event['observations']!=count:raise ValueError()
             msg=await self.b.pi.request(k,dict(type='step',messages=messages,plugins=plugins,
-                final=index==6 or count>=8,trail=trail),emit)
+                trail=trail),emit)
             trail.append(msg)
             calls=[c for c in msg['content'] if c['type']=='toolCall']
-            if len(calls)+count>8:raise ValueError()
             event=await step('model',message=dict(content=msg['content'],stopReason=msg['stopReason']))
             if not calls:
                 if event['type']!='done' or not answer.strip():raise ValueError()

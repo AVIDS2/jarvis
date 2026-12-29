@@ -3,6 +3,7 @@ import { modelContext } from "./turn-context.mjs";
 import { localMemory } from "./local-memory.mjs";
 import { createServer } from "node:http";
 import { execFile, spawn } from "node:child_process";
+import { createInterface as readLines } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -1103,6 +1104,45 @@ async function handleSessionEvents(req, res, id) {
   req.once("close", cleanup);
 }
 
+// A paired voice/text request uses the same ordered Pi turn as the phone.
+// Only the local adapter can resolve this opaque route to an active grant.
+const sharedStreams = new Map();
+function sharedCompletion(id,userText,res) {
+  if(!/^jarvis-sync-[0-9a-f]{24}(?:-phone)?$/.test(id)||Buffer.byteLength(JSON.stringify(userText))>60*1024)
+    return json(res,400,{error:"Invalid shared session or message"});
+  if(sharedStreams.has(id))return json(res,409,{error:"Turn in progress"});
+  const child=spawn("python",["-B","-X","utf8",resolve(ROOT,"mesh/terminal.py"),"converse"],
+    {windowsHide:true,stdio:["pipe","pipe","ignore"]});
+  sharedStreams.set(id,child);
+  child.stdin.on("error",()=>{});
+  child.stdin.end(JSON.stringify({session:id,text:userText}));
+  const stop=()=>{
+    if(sharedStreams.get(id)===child)sharedStreams.delete(id);
+    if(child.exitCode===null&&!child.killed)child.kill();
+  };
+  res.once("close",stop);
+  const finish=(ok=false)=>{
+    stop();
+    if(res.writableEnded||res.destroyed)return;
+    if(!ok&&!res.headersSent)return json(res,503,{error:"Shared session unavailable"});
+    if(!ok)sse(res,{error:{message:"共享连接已断开，请检查本轮状态"}});
+    else sse(res,{choices:[{index:0,delta:{},finish_reason:"stop"}]});
+    res.end("data: [DONE]\n\n");
+  };
+  child.on("error",()=>finish());
+  child.once("close",()=>finish());
+  readLines({input:child.stdout}).on("line",line=>{
+    if(res.writableEnded||res.destroyed)return;
+    try{
+      const msg=JSON.parse(line);
+      if(msg.error||msg.type==="error")return finish();
+      if(!res.headersSent)res.writeHead(200,{"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache"});
+      if(msg.type==="assistant.delta")sse(res,{choices:[{index:0,delta:{content:msg.text},finish_reason:null}]});
+      if(["assistant.interrupted","assistant.completed"].includes(msg.type))finish(true);
+    }catch{finish();}
+  });
+}
+
 async function handleCompletion(req, res, payload) {
   const id = sessionId(payload.session_id || payload.user || "default");
   const messages = Array.isArray(payload.messages) ? payload.messages : [];
@@ -1110,6 +1150,7 @@ async function handleCompletion(req, res, payload) {
   const userText = textFromMessage(userMessage);
   if (!userText) throw new Error("messages must contain a user message");
 
+  if(id.startsWith("jarvis-sync-"))return sharedCompletion(id,userText,res);
   // Opening a new Pi session may block the JS loop while extensions load.
   // Start the short local IPC deadline only when we can service pipe events.
   const opening = getSession(id);
@@ -1340,6 +1381,7 @@ const server = createServer(async (req, res) => {
     const stateMatch = req.method === "GET" && req.url?.match(/^\/v1\/sessions\/([^/?]+)\/state$/);
     if (stateMatch) {
       const id = sessionId(decodeURIComponent(stateMatch[1]));
+      if(id.startsWith("jarvis-sync-"))return json(res,200,{running:sharedStreams.has(id)});
       const entry = await getSession(id);
       return json(res, 200, {
         running: activeRequests.has(id) || entry.session.isStreaming,
@@ -1422,6 +1464,10 @@ const server = createServer(async (req, res) => {
     const abortMatch = req.method === "POST" && req.url?.match(/^\/v1\/sessions\/([^/?]+)\/abort$/);
     if (abortMatch) {
       const id = sessionId(decodeURIComponent(abortMatch[1]));
+      if(id.startsWith("jarvis-sync-")){
+        sharedStreams.get(id)?.kill();
+        return json(res,200,{ok:true});
+      }
       const entry = await getSession(id);
       entry.interrupted = true;
       if (entry.live) entry.live.abortRequested = true;
