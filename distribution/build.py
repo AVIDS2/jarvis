@@ -68,7 +68,7 @@ voiceIcon=root.parent/"whispera/electron-app/build/icon.ico"
 compiler = Path(os.environ["WINDIR"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 subprocess.run([str(compiler),"/nologo","/platform:x64","/win32icon:"+str(voiceIcon),"/target:winexe","/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll","/reference:System.Security.dll","/optimize",
                 "/reference:System.IO.Compression.dll","/reference:System.IO.Compression.FileSystem.dll","/out:"+str(exe),
-                "/resource:"+str(archive)+",desktop.zip",str(here/"Jarvis.cs"),str(here/"Welcome.cs")],check=True)
+                "/resource:"+str(archive)+",desktop.zip",str(here/"Jarvis.cs"),str(here/"Welcome.cs"),str(here/"Material.cs")],check=True)
 extracted = Path(subprocess.check_output([str(exe),"--check"],text=True).strip())
 with zipfile.ZipFile(archive) as z:
     for name in z.namelist():

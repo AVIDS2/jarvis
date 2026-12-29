@@ -83,11 +83,12 @@ class Jarvis {
             if(!installed || extra || !File.Exists(Path.Combine(here,@"jarvis\runtime\desktop-installed")) || (!File.Exists(Path.Combine(here,@"jarvis\.env")) && !File.Exists(Path.Combine(here,@"jarvis\runtime\desktop.key")))){
                 using(var window=new Welcome(dest,installed,extra)){
                     Application.Run(window);
-                    if(!window.Launch)return 1;
+                    if(!window.Launch&&!window.Deferred)return 1;
                     dest=window.Folder;
                     if(window.Shortcut){
                         using(var shortcut=Process.Start(Command(dest,Path.Combine(dest,@"jarvis\distribution\Shortcut.ps1"),"")))shortcut.WaitForExit();
                     }
+                    if(window.Deferred)return 0;
                 }
             }
             using(var process=Process.Start(Command(dest,Script(dest),""))){

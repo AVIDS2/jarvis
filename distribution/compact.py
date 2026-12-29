@@ -10,7 +10,7 @@ def compile_app(dest,*options):
     subprocess.run([str(compiler),"/nologo","/platform:x64","/target:winexe","/optimize",
         "/win32icon:"+str(root.parent/"whispera/electron-app/build/icon.ico"),
         *["/reference:System."+name+".dll" for name in ["Windows.Forms","Drawing","Security","IO.Compression","IO.Compression.FileSystem"]],
-        "/out:"+str(dest),*options,str(here/"Jarvis.cs"),str(here/"Welcome.cs")],check=True)
+        "/out:"+str(dest),*options,str(here/"Jarvis.cs"),str(here/"Welcome.cs"),str(here/"Material.cs")],check=True)
 def verified(file,digest):
     if hashlib.sha256(file.read_bytes()).hexdigest()!=digest: raise ValueError(file)
     return zipfile.ZipFile(file)
