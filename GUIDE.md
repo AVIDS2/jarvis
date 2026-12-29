@@ -45,7 +45,7 @@ powershell.exe -NoProfile -File .\jarvis\distribution\Install.ps1 -LocalVoice
 | --- | --- | --- |
 | 对话模型 → 提供商 → 自定义 | 流式 `/chat/completions`，执行任务还需要工具调用 | 简短文本回复，不验证工具能力 |
 | 语音识别 | `/audio/transcriptions` 接收 16 kHz 单声道 WAV，返回带 text 字段的 JSON | 一秒静音 |
-| 语音合成 | `/audio/speech`，填写音色 ID，返回 24 kHz 单声道 PCM16 | 合成“你好” |
+| 语音合成 | `/audio/speech`，填写音色 ID，返回单声道 PCM16，读取响应标注的采样率（默认 24 kHz） | 合成“你好” |
 
 “测试连接”只检查本次请求。“验证并启用”会再次请求服务，成功后保存。两次请求都可能计费。更换地址需要重新输入密钥。语音页可恢复内置引擎。桌面版从托盘退出后再启动，使用流式语音配置。识别接口在断句后上传录音，合成接口接收朗读文字。与默认设置相比，端到端时延可能增加。
 

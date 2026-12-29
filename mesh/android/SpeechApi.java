@@ -84,7 +84,7 @@ final class SpeechApi {
             h.event(reply.toString());
         },"speech-settings").start();
     }
-    static byte[] post(JSONObject cfg,String path,String type,byte[] bytes,boolean pcm)throws Exception{
+    static byte[] post(JSONObject cfg,String path,String type,byte[] bytes,int[] pcmRate)throws Exception{
         HttpsURLConnection conn=(HttpsURLConnection)new URI(cfg.getString("baseUrl")+path).toURL().openConnection();
         try{
             conn.setConnectTimeout(4000);conn.setReadTimeout(15000);conn.setInstanceFollowRedirects(false);
@@ -93,16 +93,23 @@ final class SpeechApi {
             conn.setRequestProperty("Content-Type",type);
             try(OutputStream out=conn.getOutputStream()){out.write(bytes);}
             if(conn.getResponseCode()!=200)throw new IOException();
-            if(pcm){
+            if(pcmRate!=null){
                 String mime=conn.getContentType().toLowerCase(java.util.Locale.ROOT).replace(" ","");
-                if(!mime.matches("(audio/pcm|audio/raw|application/octet-stream)(;.*)?")||
-                   mime.contains("rate=")&&!mime.contains("rate=24000"))throw new IOException();
+                if(!mime.matches("(audio/pcm|audio/raw|application/octet-stream)(;.*)?"))throw new IOException();
+                for(String field:mime.split(";")){
+                    if(field.startsWith("rate=")||field.startsWith("sample_rate=")){
+                        String rate=field.substring(field.indexOf('=')+1);
+                        if(!rate.matches("8000|16000|22050|24000|32000|44100|48000"))throw new IOException();
+                        pcmRate[0]=Integer.parseInt(rate);
+                    }
+                    if(field.startsWith("channels=")&&!field.equals("channels=1"))throw new IOException();
+                }
             }
             try(InputStream in=conn.getInputStream()){
                 ByteArrayOutputStream data=new ByteArrayOutputStream();
                 byte[] block=new byte[8192];int n;
                 while((n=in.read(block))!=-1){
-                    if(data.size()+n>(pcm?5760000:262144))throw new IOException();
+                    if(data.size()+n>(pcmRate!=null?240*pcmRate[0]:262144))throw new IOException();
                     data.write(block,0,n);
                 }
                 return data.toByteArray();
@@ -121,20 +128,26 @@ final class SpeechApi {
         body.write((header+"model\"\r\n\r\n"+cfg.getString("model")+"\r\n"+header+"response_format\"\r\n\r\njson\r\n"+
             header+"file\"; filename=\"voice.wav\"\r\nContent-Type: audio/wav\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         body.write(wav.array());body.write(("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8));
-        byte[] reply=post(cfg,"/audio/transcriptions","multipart/form-data; boundary="+boundary,body.toByteArray(),false);
+        byte[] reply=post(cfg,"/audio/transcriptions","multipart/form-data; boundary="+boundary,body.toByteArray(),null);
         Object text=new JSONObject(new String(reply,StandardCharsets.UTF_8)).get("text");
         if(!(text instanceof String)||((String)text).length()>16000)throw new IOException();
         return ((String)text).trim();
     }
-    static float[] speak(JSONObject cfg,String part)throws Exception{
+    static final class Audio {
+        final float[] samples;
+        final int rate;
+        Audio(float[] samples,int rate){this.samples=samples;this.rate=rate;}
+    }
+    static Audio speak(JSONObject cfg,String part)throws Exception{
         JSONObject body=new JSONObject().put("model",cfg.getString("model")).put("voice",cfg.getString("voice"))
             .put("input",part).put("response_format","pcm");
-        byte[] data=post(cfg,"/audio/speech","application/json",body.toString().getBytes(StandardCharsets.UTF_8),true);
+        int[] rate={24000};
+        byte[] data=post(cfg,"/audio/speech","application/json",body.toString().getBytes(StandardCharsets.UTF_8),rate);
         if(data.length<2||data.length%2!=0||new String(data,0,Math.min(4,data.length),StandardCharsets.US_ASCII)
             .matches("RIFF|ID3.|OggS|fLaC"))throw new IOException();
         ShortBuffer buf=ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
         float[] out=new float[buf.remaining()];
         for(int i=0;i<out.length;i++)out[i]=buf.get()/32768f;
-        return out;
+        return new Audio(out,rate[0]);
     }
 }

@@ -275,8 +275,8 @@ final class LocalSpeech {
                 (part.endsWith("！")?1.13f:part.endsWith("？")?.97f:part.length()>16?1.08f:1.01f):1.06f;
             JSONObject api=SpeechApi.read(home.prefs,"tts");
             if(api!=null){
-                float[] samples=SpeechApi.speak(api,part);
-                if(g==generation)playback.execute(()->play(g,part,samples,24000));
+                SpeechApi.Audio audio=SpeechApi.speak(api,part);
+                if(g==generation)playback.execute(()->play(g,part,audio.samples,audio.rate));
             }else{
                 GeneratedAudio audio=tts.generate(part,0,speed);
                 if(g==generation)playback.execute(()->play(g,part,audio.getSamples(),audio.getSampleRate()));
