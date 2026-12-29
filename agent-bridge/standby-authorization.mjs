@@ -9,7 +9,7 @@ function responseText(message) {
   return message.content.map((part) => (typeof part === "string" ? part : part?.text || "")).join("").trim();
 }
 
-export async function authorizeStandbyChange(currentModel, userText, mode, signal) {
+export async function authorizeStandbyChange(currentModel, userText, mode, signal, apiKey) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), STANDBY_AUTH_TIMEOUT_MS);
   const abort = () => controller.abort();
@@ -32,7 +32,7 @@ export async function authorizeStandbyChange(currentModel, userText, mode, signa
           timestamp: Date.now(),
         }],
       },
-      { signal: controller.signal, reasoning: "off", maxTokens: 4, temperature: 0 },
+      { apiKey, signal: controller.signal, reasoning: "off", maxTokens: 4, temperature: 0 },
     );
     if (response.stopReason === "aborted" || response.stopReason === "error") return false;
     return responseText(response).trim().toUpperCase() === "ALLOW";

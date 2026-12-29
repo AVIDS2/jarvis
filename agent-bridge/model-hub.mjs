@@ -21,6 +21,55 @@ const catalog = [
   return {id,name,env,models,preferred:models.find(m=>m.id===preferred)?.id||models.at(-1)?.id};
 }).filter(p=>p.models.length);
 
+
+const endpointProvider={id:"custom",name:"自定义 · OpenAI 兼容",preferred:"",models:[]};
+catalog.push(endpointProvider);
+export function endpoint(raw,remote=false){
+  if(typeof raw!=="string"||raw.length>480||/[?#\\\s]/.test(raw))throw Error("Invalid API address");
+  const u=new URL(raw);
+  const loop=["localhost","127.0.0.1","[::1]"].includes(u.hostname);
+  if(u.username||u.password||!u.hostname||remote&&(loop||u.port||isIP(u.hostname)||u.hostname.includes(":"))||
+    u.protocol!=="https:"&&(remote||!loop||u.protocol!=="http:"))throw Error("Use an HTTPS API base URL");
+  return u.href.replace(/\/+$/,"").replace(/\/chat\/completions$/,"");
+}
+export function customModel(id,baseUrl){
+  if(typeof id!=="string"||!/^[a-zA-Z0-9_.:/@+-]{1,160}$/.test(id))throw Error("Invalid model ID");
+  return {id,name:id,provider:"custom",api:"openai-completions",baseUrl:endpoint(baseUrl,service),
+    reasoning:false,input:["text"],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},
+    maxTokens:4096,contextWindow:32768,compat:{supportsStore:false,supportsDeveloperRole:false,
+      supportsReasoningEffort:false,maxTokensField:"max_tokens",supportsUsageInStreaming:false}};
+}
+import {isIP,BlockList} from "node:net";
+import {lookup} from "node:dns/promises";
+import {request as httpsRequest} from "node:https";
+import {Readable} from "node:stream";
+const denied=new BlockList();
+for(const range of ["0.0.0.0/8","10.0.0.0/8","100.64.0.0/10","127.0.0.0/8","169.254.0.0/16","172.16.0.0/12",
+  "192.0.0.0/24","192.0.2.0/24","192.88.99.0/24","192.168.0.0/16","198.18.0.0/15","198.51.100.0/24",
+  "203.0.113.0/24","224.0.0.0/3"]){
+  const [ip,bits]=range.split("/");denied.addSubnet(ip,Number(bits));
+}
+// A phone can choose a provider, but may never route a request into the VPS's private network.
+export async function publicFetch(input,options={}){
+  const req=new Request(input,options);
+  const url=new URL(req.url);
+  endpoint(url.href,true);
+  if(req.method!=="POST"||!url.pathname.endsWith("/chat/completions"))throw Error();
+  const {address}=await lookup(url.hostname,{family:4});
+  if(denied.check(address))throw Error();
+  const body=Buffer.from(await req.arrayBuffer());
+  return new Promise((resolve,reject)=>{
+    const headers={"content-type":"application/json",authorization:req.headers.get("authorization"),
+      accept:"text/event-stream","accept-encoding":"identity","content-length":body.length};
+    const call=httpsRequest(url,{method:"POST",agent:false,family:4,headers,signal:req.signal,
+      lookup:(_host,_opt,done)=>done(null,address,4)},res=>{
+      if(res.statusCode!==200){res.destroy();reject(Error("Provider rejected request"));return;}
+      resolve(new Response(Readable.toWeb(res),{headers:{"content-type":res.headers["content-type"]||"text/event-stream"}}));
+    });
+    call.setTimeout(20000,()=>call.destroy(Error("API timeout")));
+    call.on("error",reject);call.end(body);
+  });
+}
 const service=Boolean(process.env.CREDENTIALS_DIRECTORY);
 const folder=service?process.cwd():resolve(dirname(fileURLToPath(import.meta.url)),"../runtime/models");
 const defaultKey=service?readFileSync(resolve(process.env.CREDENTIALS_DIRECTORY,"provider"),"utf8").trim():"";
@@ -51,6 +100,7 @@ function read(scope){
   return {provider:"deepseek",model:"deepseek-flash",keys:{}};
 }
 function keyFor(profile,id){
+  if(id==="custom")return profile.keys.custom||"";
   return profile.keys[id]||(service?(id==="deepseek"?defaultKey:""):getEnvApiKey(id))||"";
 }
 export function desktopChoice(){
@@ -58,16 +108,17 @@ export function desktopChoice(){
   const profile=read("desktop");
   const p=catalog.find(x=>x.id===profile.provider);
   const key=keyFor(profile,p.id);
+  if(p.id==="custom"&&key)return {provider:p.id,model:profile.model,definition:customModel(profile.model,profile.baseUrl),key};
   if(!key||!getModel(p.id,profile.model))throw Error("Selected model is not available");
   process.env[p.env]=key;
   return {provider:p.id,model:profile.model};
 }
 function describe(profile){
   return {provider:profile.provider,model:profile.model,providers:catalog.map(({env,...p})=>({
-    ...p,configured:!!keyFor(profile,p.id),custom:!!profile.keys[p.id]}))};
+    ...p,...(p.id==="custom"?{baseUrl:profile.baseUrl||"",preferred:profile.customId||""}:{}),configured:!!keyFor(profile,p.id),custom:!!profile.keys[p.id]}))};
 }
 async function stream(profile,messages,emit,signal,probe,context={}){
-  const model=getModel(profile.provider,profile.model);
+  const model=profile.provider==="custom"?customModel(profile.model,profile.baseUrl):getModel(profile.provider,profile.model);
   const apiKey=keyFor(profile,profile.provider);
   if(!model||!apiKey)throw Error();
   const system=messages.filter(m=>m.role==="system").map(m=>m.content).join("\n");
@@ -95,7 +146,7 @@ async function stream(profile,messages,emit,signal,probe,context={}){
   for(let step=0;step<3;step++){
     const tools=probe||context.type==="coding"||step===2?undefined:toolsFor(context);
     const result=streamSimple(model,{messages:history,systemPrompt:system||undefined,tools},
-      {apiKey,signal,reasoning:"off",maxTokens:probe?32:context.type==="coding"?4096:512,maxRetries:0});
+      {apiKey,signal,...(profile.provider==="custom"?{fetch:service?publicFetch:(input,init)=>fetch(input,{...init,redirect:"error"})}:{}),reasoning:"off",maxTokens:probe?32:context.type==="coding"?4096:512,maxRetries:0});
     for await(const e of result){
       if(e.type==="error")throw Error();
       if(e.type==="text_delta"){answer+=e.delta;if(!probe)emit({delta:e.delta});}
@@ -122,7 +173,7 @@ async function stream(profile,messages,emit,signal,probe,context={}){
   if(!answer.trim()||signal.aborted)throw Error();
   return answer;
 }
-async function run(scope,m,emit,signal){
+export async function run(scope,m,emit,signal){
   if(service&&m.type==="ready")return {};
   if(m.type==="purge"){if(existsSync(location(scope)))unlinkSync(location(scope));return {};}
   const profile=read(scope);
@@ -132,14 +183,21 @@ async function run(scope,m,emit,signal){
   if(!p)throw Error();
   if(m.type==="remove"){
     delete profile.keys[p.id];
+    if(p.id==="custom"){delete profile.baseUrl;delete profile.customId;}
     if(profile.provider===p.id&&!keyFor(profile,p.id)){
       profile.provider="deepseek";profile.model="deepseek-flash";
     }
   }else{
-    if(!["test","apply"].includes(m.type)||!p.models.some(x=>x.id===m.model))throw Error();
+    if(!["test","apply"].includes(m.type))throw Error();
+    if(p.id==="custom"){
+      const def=customModel(m.model,m.baseUrl);
+      if(profile.baseUrl!==def.baseUrl&&!m.secret)throw Error("Enter a new key for this endpoint");
+      profile.baseUrl=def.baseUrl;
+      profile.customId=def.id;
+    }else if(!p.models.some(x=>x.id===m.model))throw Error();
     profile.provider=p.id;profile.model=m.model;
     if(m.secret){
-      if(!/^[!-~]{8,512}$/.test(m.secret))throw Error();
+      if(typeof m.secret!=="string"||(p.id!=="custom"&&m.secret.length<8)||!/^[!-~]{1,512}$/.test(m.secret))throw Error();
       profile.keys[p.id]=m.secret;
     }
     const now=Date.now();

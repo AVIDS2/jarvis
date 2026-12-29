@@ -216,6 +216,7 @@ public class Home extends Activity {
                     case "scan":scanCamera();break;
                     case "pair":pair(arg);break;
                     case "mic":mic();break;
+                    case "speechApi": SpeechApi.settings(Home.this,arg);break;
                     case "pcSpeech":local.stop();stopMic();prefs.edit().putBoolean("pcSpeech","on".equals(arg)).apply();if(l!=null)l.render();break;
                     case "pause":local.stop();stopMic();prefs.edit().putBoolean("paused",true).commit();
                         stopService(new Intent(Home.this,Link.class));event("{\"type\":\"paused\"}");break;

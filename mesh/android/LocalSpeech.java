@@ -46,7 +46,7 @@ final class LocalSpeech {
         VoiceModels models=new VoiceModels(home);
         if(!models.installed()&&!models.bundled()){
             new android.app.AlertDialog.Builder(home).setTitle("启用手机实时语音")
-                .setMessage("从 GitHub 下载最多约 172 MB 中文模型。录音和合成留在手机上，识别后的文字发送至随身服务推理。")
+                .setMessage("从 GitHub 下载最多约 172 MB 中文模型。默认在手机上识别和朗读，文字发送至随身服务。启用自定义接口后，录音或朗读文本将发送给对应服务商。")
                 .setPositiveButton("下载并开启",(d,w)->begin(models)).setNegativeButton("取消",null).show();
         }else begin(models);
     }
@@ -116,6 +116,11 @@ final class LocalSpeech {
         }catch(Exception|LinkageError e){if(session==id){stop();home.info("按住说话失败，请检查麦克风和语音模型");}}
         finally{if(mic!=null)mic.release();}
     }
+    private String finalText(float[] samples,int n,String partial)throws Exception{
+        JSONObject api=SpeechApi.read(home.prefs,"asr");
+        if(api==null)return VoiceModels.finalizeSpeech(finalAsr,samples,n,partial);
+        return SpeechApi.transcribe(api,samples,n);
+    }
     void recognizeHold(VoiceModels models,int id,float[] samples,int n)throws Exception{
             home.event("{\"type\":\"voice.preparing\",\"text\":\"正在识别\"}");
             models.install();
@@ -128,7 +133,7 @@ final class LocalSpeech {
                 if(detector.isSpeechDetected()){voiced=true;break;}
             }
             if(!voiced){if(id==session){stop();home.info("没有听清，请再说一次");}return;}
-            String text=VoiceModels.finalizeSpeech(finalAsr,samples,n,"");
+            String text=finalText(samples,n,"");
             // The cloud can start inferring as soon as ASR completes. TTS loads
             // on its serial output queue before the first delta is synthesized.
             if(tts==null)output.execute(()->{
@@ -205,7 +210,10 @@ final class LocalSpeech {
                 boolean end=(gate.end()||afterSpeech>=2)&&gate.finish(afterSpeech,asr.getResult(stream).getText());
                 if(!end&&++count%4!=0)continue;
                 String text=asr.getResult(stream).getText().trim();
-                if(end&&speech)text=VoiceModels.finalizeSpeech(finalAsr,utterance,offset,text);
+                if(end&&speech){
+                    try{text=finalText(utterance,offset,text);}
+                    catch(Exception failure){home.info("识别失败，请检查语音接口或切回本地");text="";}
+                }
                 if(speech&&gate.accept(text,reference,end)){
                     deliver(id,text,end,!text.equals(partial));
                     partial=text;
@@ -265,15 +273,21 @@ final class LocalSpeech {
             int mode=home.prefs.getInt("prosody",0);
             float speed=mode==1?.92f:mode==2?1.14f:mode==3?
                 (part.endsWith("！")?1.13f:part.endsWith("？")?.97f:part.length()>16?1.08f:1.01f):1.06f;
-            GeneratedAudio audio=tts.generate(part,0,speed);
-            if(g==generation)playback.execute(()->play(g,part,audio));
-        }catch(RuntimeException ex){if(g==generation)home.info("朗读失败，文字仍可查看");}
+            JSONObject api=SpeechApi.read(home.prefs,"tts");
+            if(api!=null){
+                float[] samples=SpeechApi.speak(api,part);
+                if(g==generation)playback.execute(()->play(g,part,samples,24000));
+            }else{
+                GeneratedAudio audio=tts.generate(part,0,speed);
+                if(g==generation)playback.execute(()->play(g,part,audio.getSamples(),audio.getSampleRate()));
+            }
+        }catch(Exception ex){if(g==generation)home.info("朗读失败，文字仍可查看");}
     }
-    private void play(int g,String part,GeneratedAudio audio){
+    private void play(int g,String part,float[] x,int hz){
         if(g!=generation)return;
         AudioTrack player=null;
         try{
-            float[] x=audio.getSamples();int hz=audio.getSampleRate();
+
             if(g!=generation||x.length==0)return;
             player=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())

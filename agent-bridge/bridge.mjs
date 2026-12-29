@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { getModel, streamSimple } from "@earendil-works/pi-ai/compat";
 import {
   createAgentSession,
+  ModelRuntime,
   createEventBus,
   DefaultResourceLoader,
   SessionManager,
@@ -114,8 +115,20 @@ if (existsSync(PI_CLI_PATH) && !process.env.JARVIS_PI_CLI_PATH) process.env.JARV
 
 if (provider === "deepseek" && !process.env.DEEPSEEK_API_KEY?.trim()) throw new Error("DEEPSEEK_API_KEY is required");
 if (provider === "xiaomi" && !XIAOMI_API_KEY) throw new Error("XIAOMI_API_KEY is required");
+function keyForModel(target) {
+  const custom = savedChoice?.definition;
+  if (custom && target?.provider === custom.provider && target.baseUrl === custom.baseUrl) return savedChoice.key;
+}
+const nativeModel = savedChoice?.definition ?? getModel(provider, MODEL_ID);
+let customRuntime;
+if(savedChoice?.definition){
+  const dir=resolve(DATA_ROOT,"pi-agent");
+  customRuntime=await ModelRuntime.create({authPath:resolve(dir,"auth.json"),modelsPath:resolve(dir,"models.json")});
+  const {api,baseUrl,...def}=savedChoice.definition;
+  customRuntime.registerProvider("custom",{api,baseUrl,apiKey:"JARVIS_CUSTOM_API_KEY",models:[def]});
+  await customRuntime.setRuntimeApiKey("custom",savedChoice.key);
+}
 // Pre-2.6 Pi checkouts still have the Xiaomi transport but lack the new IDs.
-const nativeModel = getModel(provider, MODEL_ID);
 const legacyTransport = !nativeModel && ["mimo-v2.6-flash", "mimo-v2.6-pro"].includes(MODEL_ID)
   ? getModel("xiaomi", "mimo-v2.5") : null;
 const baseModel = nativeModel ?? (legacyTransport && {
@@ -477,7 +490,7 @@ async function createSessionEntry(sessionManager) {
                 return {block:true, reason:"本轮不能重复创建样例任务。"};
               }
               current.sampleRequested = true;
-              const approved = await allowSample(ctx.model || model, current.userText, ctx.signal);
+              const approved = await allowSample(ctx.model || model, current.userText, ctx.signal, undefined, keyForModel(ctx.model || model));
               if (!approved || entry.live !== current || current.abortRequested) {
                 return {block:true, reason:"没有确认用户明确要求运行十份合成数据。未提交任务，请先确认数量，不要重试或换工具。"};
               }
@@ -485,7 +498,7 @@ async function createSessionEntry(sessionManager) {
             if (event.toolName === "set_assistant_standby") {
               const mode = String(event.input?.mode || "");
               const authorized = (mode === "sleep" || mode === "wake")
-                && await authorizeStandbyChange(ctx.model || model, entry.currentTurnPrompt, mode, ctx.signal);
+                && await authorizeStandbyChange(ctx.model || model, entry.currentTurnPrompt, mode, ctx.signal, keyForModel(ctx.model || model));
               if (!authorized) {
                 return {
                   block: true,
@@ -528,6 +541,7 @@ async function createSessionEntry(sessionManager) {
     sessionManager,
     resourceLoader,
     model,
+    modelRuntime:customRuntime,
     thinkingLevel: "off",
   });
   entry.session = created.session;
@@ -675,7 +689,7 @@ async function generateToolAcknowledgement(currentModel, userText, early=false) 
           },
         ],
       },
-        { signal: controller.signal, reasoning: "off", maxTokens: 48 },
+        { apiKey: keyForModel(currentModel), signal: controller.signal, reasoning: "off", maxTokens: 48 },
     );
     let text = "";
     for await (const event of stream) {
