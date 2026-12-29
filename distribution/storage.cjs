@@ -44,7 +44,9 @@ function storage(runtime){
   async function validate(from,target){
     await safe(from)
     await safe(p.dirname(target))
-    if(p.basename(target)!=="Qilo Data"||fs.existsSync(target)||!p.relative(from,target).startsWith("..")&&p.parse(target).root===p.parse(from).root)
+    const rel=p.relative(from,target)
+    if(p.basename(target)!=="Qilo Data" || fs.existsSync(target) ||
+       (!p.isAbsolute(rel) && !rel.startsWith(".."+p.sep)))
       throw Error("请选择其他目录，不能覆盖已有 Qilo Data 或嵌套存放")
     const space=await io.statfs(p.dirname(target))
     const bytes=(await inventory(from)).reduce((sum,row)=>sum+row[1],0)

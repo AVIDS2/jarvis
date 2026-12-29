@@ -40,8 +40,8 @@ sealed class Welcome : Form {
         Line(22,25,10,"Q I L O     /     Windows").ForeColor=Color.FromArgb(160,195,255);
         heading=Line(57,49,19,"安装栖络");
         detail=Line(115,64,10,extra?"将同时安装高级语音组件，需要 Git 和 uv。":"先安装文字对话。手机连接、本地语音和记忆组件可稍后在「设置 → 存储」按需下载。");
-        var label=Line(184,26,10,"安装位置");
-        location=new TextBox{Location=new Point(34,217),Width=382,Text=path,ReadOnly=installed};
+        var label=Line(184,26,10,"安装位置    ·    基础版约 510 MB");
+        location=new TextBox{Location=new Point(34,217),Width=382,BackColor=Color.FromArgb(38,46,62),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle,Text=path,ReadOnly=installed};
         browse=ActionButton(427,211,90,37,"更改");browse.Enabled=!installed;
         browse.BackColor=Color.FromArgb(47,60,83);browse.ForeColor=Color.White;
         browse.Click+=(s,e)=>{
@@ -52,8 +52,16 @@ sealed class Welcome : Form {
                 }
             }
         };
-        caption=Line(258,46,9,"可直接输入路径，例如 D:\\Apps\\Qilo");
-        key=new TextBox{Location=new Point(34,214),Width=482,MaxLength=512,UseSystemPasswordChar=true,Visible=false};
+        caption=Line(258,46,9,"");
+        Action refresh=()=>{
+            try{
+                string dest=Jarvis.Validate(location.Text);
+                var d=new DriveInfo(Path.GetPathRoot(dest));
+                caption.Text=String.Format("可用空间 {0:N1} GB    ·    也可直接输入路径",d.AvailableFreeSpace/1073741824.0);
+            }catch{caption.Text="请输入完整路径，例如 D:\\Apps\\Qilo";}
+        };
+        refresh();location.TextChanged+=(s,e)=>refresh();
+        key=new TextBox{BackColor=Color.FromArgb(38,46,62),ForeColor=Color.White,Location=new Point(34,214),Width=482,MaxLength=512,UseSystemPasswordChar=true,Visible=false};
         progress=new ProgressBar{Location=new Point(34,219),Size=new Size(482,8),Visible=false};
         shortcut=new CheckBox{Location=new Point(32,302),Size=new Size(406,25),Text="创建桌面快捷方式",Checked=true,ForeColor=Color.White};
         next=ActionButton(32,342,486,43,"开始安装");

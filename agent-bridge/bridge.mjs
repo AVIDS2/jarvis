@@ -1119,6 +1119,7 @@ async function handleCompletion(req, res, payload) {
   ]);
   const pendingCompaction = compactingSessions.get(id);
   if (pendingCompaction) await pendingCompaction.catch(() => undefined);
+  if (res.destroyed) return
   entry.memoryContext = memoryContext;
   activeRequests.set(id, entry.session);
 

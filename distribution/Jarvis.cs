@@ -41,6 +41,13 @@ class Jarvis {
         {
             using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream("desktop.zip"))
             using(var zip=new ZipArchive(input,ZipArchiveMode.Read)){
+                long size=0;
+                foreach(var f in zip.Entries){
+                    size+=f.Length;
+                    if(Path.Combine(stage,f.FullName).Length>=259)throw new IOException("安装路径太长，请选择较短的路径，例如 D:\\Qilo。");
+                }
+                if(new DriveInfo(Path.GetPathRoot(dest)).AvailableFreeSpace<size)
+                    throw new IOException("安装盘空间不足，请更换目录。");
                 int count=0;
                 var full=Path.GetFullPath(stage)+"\\";
                 foreach(var file in zip.Entries){

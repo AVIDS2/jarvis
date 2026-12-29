@@ -1,4 +1,10 @@
-# Windows desktop 0.9.0
+# Qilo for Windows 0.9.0
+
+For the offline text installer, run build.py from a clean pair of checkouts with renderer build dependencies installed. Then run compact.py with the same output directory, the official Node 24.11.0 x64 zip and the Electron 31.7.7 Windows x64 zip. It checks both digests and uses npm ci against the committed lockfile. Distribute Qilo-0.9.0-Windows-x64.exe and Qilo-SHA256.txt together. Initial text setup is offline. Chat still requires a model key and network access.
+
+Choose an empty local directory before extraction. Run Qilo.exe inside it to reopen the app. Use Settings → Storage to add local speech, memory and OCR, or the phone gateway. These optional downloads need network access. Restart Windows after installation or a storage change so prior workers release their data files. Migration preserves the source and checks copied files. Credentials, program files, Python environments and Windows preferences stay in their original locations. A new compact installation does not import another installation automatically.
+
+## Source-only launcher
 
 The Resources zip is the complete source for both the Jarvis integration and the paired voice desktop build. The executable embeds the same zip. Neither contains a personal profile, model cache, Node installation or Python environment. Run Install.ps1 from a trusted checkout or use the launcher. The default storage directory is %LOCALAPPDATA%\JarvisVoice\0.9.0. Protect the .env and runtime directories. This app can execute tools and send conversational context to remote models.
 

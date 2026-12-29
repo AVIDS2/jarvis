@@ -7,6 +7,7 @@ try {
   . "$PSScriptRoot\bootstrap.ps1"
   if ((Test-Path "$runtime\compact-base") -or (Test-Path "$runtime\tools\python\python.exe")) { Initialize-JarvisTools $runtime }
   if ($Component -eq 'mobile') {
+    Write-Output 'J9:mobile'
     & "$root\setup-mobile.ps1" -PrepareOnly
   } elseif ($Component -eq 'voice') {
     & "$root\setup-streaming.ps1" -SkipMemory
