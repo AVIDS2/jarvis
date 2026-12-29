@@ -195,7 +195,9 @@ class Kernel:
         self.db.execute('DELETE FROM operations WHERE k=? AND rowid NOT IN (SELECT rowid FROM operations WHERE k=? ORDER BY rowid DESC LIMIT 120)',(k,k))
 
     def save(self,k,job):
-        if self.store.flow and job.get('logged')!=job['state']:
+        # Individual devices and transfer blocks complete while the job stays running.
+        # Federation coalesces bursts of updates before notifying subscribers.
+        if self.store.flow and (job.get('logged')!=job['state'] or job['kind'] in ('fusion','dispatch','transfer')):
             self.store.flow.changed(k)
         if job['state'] in fleet.FINAL:
             job.pop('blob',None)
@@ -208,7 +210,9 @@ class Kernel:
 
     def view(self,job):
         return {'delegate':job.get('delegate'),'canClean':job['kind']=='workdir' and bool(job.get('manifest')) and time.time()-job['created']<600,**{n:job[n] for n in ('id','kind','name','state','created','arg','result','origin')},
-                'steps':[{n:s[n] for n in ('site','state','text','attempt')} for s in job['steps']]}
+                'steps':[{n:s[n] for n in ('site','state','text','attempt','stamp','metrics') if n in s} for s in job['steps']],
+                **({'transfer':dict(size=job['size'],verified=job['size'] if job['state']=='done' else job.get('offset',0))}
+                   if job['kind']=='transfer' and 'size' in job else {})}
 
     def can_delegate(self,k,site,kind):
         # A node inherits this pairing's live policy. Never accept an origin from the model.
@@ -599,7 +603,7 @@ class Kernel:
                         if not isinstance(text,str) or not text.replace('\n',' ').isprintable() or not 0<len(text)<=limit:raise ValueError()
                         if not managed and worker!='x3' and '\n' in text:raise ValueError()
                         ok=receipt.get('ok') is True
-                        s.update(text=text,state='done' if ok else 'failed')
+                        s.update(text=text,stamp=int(time.time()),state='done' if ok else 'failed')
                         if managed and ok:
                             if j['kind']=='workdir' and j['arg']==worker+'|scan' and re.fullmatch('[a-f0-9]{64}',receipt.get('manifest','')):
                                 j['manifest']=receipt['manifest']

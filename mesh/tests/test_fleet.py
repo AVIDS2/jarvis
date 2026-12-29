@@ -141,6 +141,19 @@ class Fleet(unittest.TestCase):
         self.assertIn('手机电量低',report)
         self.assertIn('done',self.job('audit')['result'])
 
+    def test_live_receipt_before_all_devices_finish(self):
+        self.job('fusion')
+        task=self.k.work(self.key,'pc')
+        with patch.object(self.b.flow,'changed') as changed:
+            self.k.work(self.key,'pc',dict(ticket=task['ticket'],ok=True,text='ok',metrics={'free_gb':31.5,'private':1}))
+            changed.assert_called_with(self.key)
+        view=self.k.snapshot(self.key)['jobs'][0]
+        pc=next(s for s in view['steps'] if s['site']=='pc')
+        self.assertEqual(pc['metrics'],{'free_gb':31.5})
+        self.assertLess(abs(time.time()-pc['stamp']),3)
+        self.assertNotIn('ticket',pc)
+        self.assertNotEqual(view['state'],'done')
+
     def test_partial(self):
         j=self.job('fusion')
         self.do('vps')
@@ -156,10 +169,14 @@ class Fleet(unittest.TestCase):
         j=self.job('transfer','pc|x3|报告.zip')
         self.act('approve',id=j['id'])
         self.assertIsNone(self.k.work(self.key,'x3'))
-        for _ in range(3):
+        for index in range(3):
             self.do('pc')
-            self.assertNotIn('blob',str(self.k.snapshot(self.key)))
+            view=self.k.snapshot(self.key)['jobs'][0]
+            self.assertNotIn('blob',str(view))
+            self.assertNotIn('sha',view)
+            self.assertEqual(view['transfer'],dict(size=len(raw),verified=index*fleet.BLOCK))
             self.do('x3')
+        self.assertEqual(self.k.snapshot(self.key)['jobs'][0]['transfer']['verified'],len(raw))
         self.assertEqual((self.root/'x3'/self.scope/'报告.zip').read_bytes(),raw)
         self.assertEqual(self.k.jobs(self.key)[0]['state'],'done')
         (src/'报告.zip').write_bytes(b'different')

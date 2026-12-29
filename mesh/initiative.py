@@ -177,7 +177,9 @@ class Initiative:
         recent=[]
         for d in self.db.execute('SELECT * FROM decisions WHERE k=? ORDER BY rowid DESC LIMIT 5',(k,)):
             item={n:d[n] for n in ('uid','stamp','owner','cause','mode','summary','feedback','delivered')}
-            item['evidence']=json.loads(d['facts'])['sources']
+            facts=json.loads(d['facts'])
+            item['evidence']=facts['sources']
+            item['analysis']=facts['analysis']
             item['jobs']=self.jobs(k,d['uid'])
             recent.append(item)
         return dict(**json.loads(row['config']),due=row['due'],next=row['next'],events=bool(self.sources(k)),
