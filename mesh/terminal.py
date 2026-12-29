@@ -148,7 +148,7 @@ def serve(stop):
             delay=2
             try:
                 grants={d['cloud']:d for d in devices().values() if d.get('fleet')}
-                for key in set(links)-grants:links.pop(key).close()
+                for key in set(links)-grants.keys():links.pop(key).close()
                 for key,d in grants.items():
                     if stop.is_set():break
                     if key not in links:links[key]=continuity.WorkLink(key)

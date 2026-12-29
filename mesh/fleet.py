@@ -16,6 +16,8 @@ import zipfile
 import zlib
 
 CATALOG={
+    'workdir':('浏览、检索、读取和清理预览','pc x3 vps','设备|操作|可选参数。例 pc|list、x3|find|文件名关键词、vps|read|报告.txt、pc|scan。scan 只预览本配对交换区过期文件，不删除。'),
+    'cleanup':('按预览清理交换区','pc x3 vps','设备|scan 返回的20位任务编号。确认后仅删除本配对交换区中预览过且未变更的过期临时文件。'),
     'diagnose':('Linux 诊断','x3 vps','目标|项目，如 x3|ros。目标 x3 或 vps，项目 overview、disk、process、network、services、logs、ros、bpu、files、releases'),
     'fusion':('联合分析设备与近期事件','vps pc x3 phone',''),
     'dispatch':('联合诊断并送报告到电脑','vps x3 pc phone',''),
@@ -26,7 +28,7 @@ CATALOG={
     'inference':('X3 图片分类','x3','交换区内的 JPG 或 PNG 文件名，如 sample.jpg，确认后用板载 MobileNet 分类'),
     'audit':('查看协同操作记录','vps',''),
 }
-WRITE={'inference','service','dispatch','rollback','release','transfer'}
+WRITE={'cleanup','inference','service','dispatch','rollback','release','transfer'}
 BLOCK=8192
 # Wire cap leaves space for base64, task headers and sensing events on the 64 KiB link.
 WIRE=32768
@@ -53,6 +55,15 @@ def plan(kind,arg,allowed):
         if 'x3' not in allowed or Path(filename(arg)).suffix.lower() not in ('.jpg','.jpeg','.png'):raise ValueError()
         return ['x3']
     a=arg.split('|')
+    if kind in ('workdir','cleanup'):
+        if a[0] not in allowed&{'vps','x3','pc'}:raise ValueError()
+        if kind=='cleanup':
+            if 'workdir' not in allowed or len(a)!=2 or not re.fullmatch('[a-f0-9]{20}',a[1]):raise ValueError()
+        elif len(a)==3 and a[1]=='read':
+            if Path(filename(a[2])).suffix.lower() not in ('.md','.txt','.log','.csv','.json'):raise ValueError()
+        elif len(a)==3 and a[1]=='find' and 0<len(a[2])<=60:pass
+        elif len(a)!=2 or a[1] not in ('list','scan'):raise ValueError()
+        return [a[0]]
     if kind=='transfer':
         src,dst,name=a
         filename(name)
@@ -122,8 +133,12 @@ def policy(site):
     if not path.is_file():return {}
     if path.is_symlink() or path.stat().st_uid!=0 or path.stat().st_mode&0o022:raise ValueError()
     obj=json.loads(text(path))
-    return {key:name for key,name in obj.items() if re.fullmatch(r'[a-z][a-z0-9-]{0,30}',key)
-            and isinstance(name,str) and ((site=='x3' and name=='qilo-x3.socket') or re.fullmatch(r'qilo-(?:app|ros|inference)-[a-z0-9-]{1,36}\.service',name))}
+    return {key:name for key,name in obj.items() if valid_unit(site,key,name)}
+
+def valid_unit(site,key,name):
+    return (isinstance(key,str) and key!='monitor' and re.fullmatch('[a-z][a-z0-9-]{0,30}',key)
+            and isinstance(name,str) and ((site=='x3' and name=='qilo-x3.socket') or
+            re.fullmatch(r'qilo-(?:app|ros|inference)-[a-z0-9-]{1,36}\.service',name)))
 
 OPS=Path('/run/qilo-ops.sock')
 
@@ -269,6 +284,8 @@ def packet(j,s,task,k):
         elif j.get('offset'):task.update(digest=j['sha'],size=j['size'])
         if j['kind']=='release':task['commit']=j['commit']
         elif j['arg'].split('|')[idx]=='library':task['library']=True
+    if j['kind']=='cleanup':task['manifest']=j['manifest']
+    if j['kind']=='service':task['unit']=j.get('unit','')
     if j['kind']=='service' and j.get('watch'):
         task['watch']=dict(j['watch'],cooled=time.time()-j['watch'].get('last',0)>=600)
     return task
@@ -366,8 +383,6 @@ def receive(t,root,name):
             check.seek(offset)
             if check.read(len(data))!=data:raise ValueError('重发分块内容不一致')
     elif offset==0:
-        for prev in root.glob('.part-*'):
-            if prev.is_file() and not prev.is_symlink() and time.time()-prev.stat().st_mtime>86400:prev.unlink()
         if sum(p.stat().st_size for p in root.iterdir() if p.is_file() and not p.is_symlink())+blob['size']>64*1024*1024:
             raise ValueError('交换区 64 MiB 配额已满')
         with part.open('xb') as f:f.write(data)
@@ -426,7 +441,7 @@ def service(t):
             return dict(text='资源监测已'+{'start':'开启','restart':'重新启动','stop':'关闭'}[verb])
         raise ValueError('资源监测请使用 start 或 stop')
     unit=policy(site).get(alias)
-    if not unit:raise ValueError('未授权此服务，未操作')
+    if not unit or unit!=t.get('unit'):raise ValueError('服务未授权或映射已变化，请刷新权限')
     if verb=='unwatch':return dict(text='自动恢复已关闭')
     if verb!='watch':return dict(text=operate(unit,verb))
     m=t.get('watch',{})
@@ -439,17 +454,63 @@ def service(t):
     note='系统已自动恢复' if recovered else {'failed':'故障，等待复查','inactive':'已停止，不触发恢复'}.get(status,status)
     return dict(text='已监测 · '+unit+' · '+note,failed=status=='failed',restarts=count,native=recovered)
 
+def stale(root):
+    # Temporary files only, never the final copies, reports, code or model files.
+    result=[]
+    for f in root.iterdir():
+        if not re.fullmatch(r'\.(?:lib|part)-[a-f0-9]{20}',f.name):continue
+        if f.is_symlink() or not f.is_file():continue
+        info=f.stat()
+        if info.st_nlink==1 and time.time()-info.st_mtime>86400:
+            result.append([f.name,info.st_size,info.st_mtime_ns,info.st_ino])
+        if len(result)>=128:break
+    return sorted(result)
+
+def workspace(t,root):
+    args=t['arg'].split('|')
+    if t['kind']=='cleanup':
+        rows=stale(root)
+        if not rows or sha(json.dumps(rows).encode())!=t['manifest']:raise ValueError('待清理文件已变化，请重新扫描')
+        total=0
+        for name,size,stamp,ino in rows:
+            path=root/name
+            info=path.lstat()
+            if path.is_symlink() or (info.st_size,info.st_mtime_ns,info.st_ino,info.st_nlink)!=(size,stamp,ino,1):
+                raise ValueError('文件已变化，已停止清理')
+            path.unlink()
+            total+=size
+        return dict(text=f'已删除 {len(rows)} 个过期传输临时文件，共 {total:,} 字节')
+    if args[1]=='scan':
+        rows=stale(root)
+        size=sum(row[1] for row in rows)
+        return dict(text=f'本配对交换区 · 超过 24 小时的传输临时文件 {len(rows)} 个，共 {size:,} 字节。保留所有正式文件。'
+                    +('' if rows else '暂无可清理内容。'),manifest=sha(json.dumps(rows).encode()) if rows else '')
+    if args[1]=='read':
+        data=readfile(root/filename(args[2]))
+        return dict(text='文件摘录，仅供参考 · '+(' '.join(data[:8192].decode('utf8','replace').split())[:1200] or '空文件'))
+    items=[]
+    for p in root.iterdir():
+        if p.name.startswith('.') or p.is_symlink() or not p.is_file():continue
+        if args[1]=='find' and args[2].casefold() not in p.name.casefold():continue
+        items.append((p.stat().st_size,p.name))
+    return dict(text='交换区 · '+('；'.join(f'{name} {size:,} 字节' for size,name in sorted(items,reverse=True)[:20])[:1420] or '没有匹配文件'))
+
 def perform(t,base,site):
     kind,arg=t['kind'],t['arg']
     if site!=t['site'] or not re.fullmatch('[a-f0-9]{20}',t['id']):raise ValueError()
-    sites=plan(kind,arg,{'pc','x3','vps','library','code','phone'})
+    sites=plan(kind,arg,{'pc','x3','vps','library','code','phone','workdir'})
     if site not in sites:raise ValueError()
     root=folder(base,t['scope'])
+    if kind in ('workdir','cleanup'):return workspace(t,root)
     if kind=='inference':
         raw=readfile(root/filename(arg))
         if len(raw)>2*1024*1024:raise ValueError('请使用 2 MiB 以内的图片')
         return dict(text=accelerator(raw))
-    if kind=='diagnose':return dict(text=inspect(site,arg.split('|')[1],root))
+    if kind=='diagnose':
+        name=arg.split('|')[1]
+        result=dict(text=inspect(site,name,root))
+        if name=='services':result['units']=policy(site)
+        return result
     if kind=='service':
         if t.get('watch') and arg.endswith('|monitor'):
             v=measure(root)

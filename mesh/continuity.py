@@ -80,10 +80,10 @@ if ! test -x sdk/bin/node; then
    rm node.tar.xz
   )
 fi
-if ! grep -Eq '"version": *"1[.]12[.]0"' sdk/node_modules/@earendil-works/pi-ai/package.json; then
+if ! grep -Eq '"version": *"1[.]12[.]0"' sdk/node_modules/@earendil-works/pi-agent-core/package.json; then
   (cd sdk
    umask 022
-   PATH=$PWD/bin:$PATH npm install --no-fund --no-audit --ignore-scripts --save-exact @earendil-works/pi-ai@1.12.0 >&2)
+   PATH=$PWD/bin:$PATH npm install --no-fund --no-audit --ignore-scripts --save-exact @earendil-works/pi-ai@1.12.0 @earendil-works/pi-agent-core@1.12.0 >&2)
 fi
 chmod 755 sdk
 if test -e edge; then cmp -s edge "$temp/edge" || exit 24; fi

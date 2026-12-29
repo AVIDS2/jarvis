@@ -117,6 +117,41 @@ function describe(profile){
   return {provider:profile.provider,model:profile.model,providers:catalog.map(({env,...p})=>({
     ...p,...(p.id==="custom"?{baseUrl:profile.baseUrl||"",preferred:profile.customId||""}:{}),configured:!!keyFor(profile,p.id),custom:!!profile.keys[p.id]}))};
 }
+// Use the same Pi runtime as desktop with a paired-device tool surface.
+// Deny peer access to model credentials, permission changes and task approvals.
+export async function runPortableAgent({history,system,model,context,options,emit,signal,streamFn=streamSimple}){
+  const {normalizeContext}=await import("@earendil-works/pi-ai");
+  const {runAgentLoop}=await import("@earendil-works/pi-agent-core");
+  let turns=0,calls=0,answer="";
+  const tools=toolsFor(context).map(spec=>({...spec,label:spec.description,
+    execute:async(_id,args)=>{
+      signal.throwIfAborted();
+      if(++calls>8)throw Error("本轮工具调用已达上限");
+      const reply=await context.invoke({kind:spec.name.slice(7),arg:args.arg??""});
+      if(reply.error)throw Error("请核对设备权限或任务参数");
+      return {content:[{type:"text",text:JSON.stringify(reply.data)}],details:{}};
+    }
+  }));
+  const prompt=history.at(-1);
+  if(prompt?.role!=="user")throw Error("缺少用户输入");
+  const initial=normalizeContext({messages:history.slice(0,-1),systemPrompt:system,tools:toolsFor(context)});
+  const events=await runAgentLoop([prompt],{messages:initial.messages,tools},
+    {model,convertToLlm:items=>items,toolExecution:"sequential"},event=>{
+      if(event.type==="message_update"&&event.assistantMessageEvent.type==="text_delta"){
+        const delta=event.assistantMessageEvent.delta;
+        answer+=delta;emit({delta});
+      }
+    },signal,(selected,ctx)=>{
+      signal.throwIfAborted();
+      if(++turns>7)throw Error("本轮执行步数已达上限");
+      // Pi 1.12 stores tool declarations on transcript system messages.
+      const messages=turns===7||calls>=8?ctx.messages.map(m=>m.role==="system"?{...m,toolsAdded:[]}:m):ctx.messages;
+      return streamFn(selected,{messages},{...options,signal});
+    });
+  if(signal.aborted||!answer.trim()||["error","aborted"].includes(events.at(-1)?.stopReason))throw Error("Pi turn failed");
+  return answer;
+}
+
 async function stream(profile,messages,emit,signal,probe,context={}){
   const model=profile.provider==="custom"?customModel(profile.model,profile.baseUrl):getModel(profile.provider,profile.model);
   const apiKey=keyFor(profile,profile.provider);
@@ -141,6 +176,10 @@ async function stream(profile,messages,emit,signal,probe,context={}){
         content:[{type:"text",text:JSON.stringify({state:job.state})}],timestamp:Date.now()});
     }
     history.push(asMessage(m));
+  }
+  if(context.invoke&&Array.isArray(context.plugins)&&!probe){
+    return runPortableAgent({history,system,model,context,emit,signal,
+      options:{apiKey,...(profile.provider==="custom"?{fetch:publicFetch}:{}),reasoning:"off",maxTokens:768,maxRetries:0}});
   }
   let answer="";
   for(let step=0;step<3;step++){

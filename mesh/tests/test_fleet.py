@@ -27,6 +27,11 @@ class Fleet(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root=Path(tmp.name)
         self.k.edge_seen=time.monotonic()
+        for site in ('x3','vps'):
+            units={'metrics':'qilo-app-metrics.service','demo':'qilo-app-demo.service','other':'qilo-app-other.service'}
+            self.k.inventory(self.key,site,units)
+            for alias,unit in units.items():
+                self.act('permission',site=site,alias=alias,unit=unit,level=2,previous=0)
 
     def act(self,op,**args):
         return self.k.act(self.key,dict(op=op,nonce=secrets.token_hex(10),**args),'phone')
@@ -40,6 +45,83 @@ class Fleet(unittest.TestCase):
         reply=fleet.execute(task,self.root/site,site)
         self.k.work(self.key,site,reply)
         return reply
+
+    def test_explicit_permission_and_lock(self):
+        unit='qilo-app-demo.service'
+        args=dict(site='vps',alias='demo',unit=unit,level=1,previous=0)
+        self.k.inventory(self.key,'vps',{})
+        self.k.inventory(self.key,'vps',{'demo':unit})
+        with self.assertRaises(ValueError):self.job('service','vps|start|demo')
+        with self.assertRaises(ValueError):self.k.act(self.key,dict(op='permission',**args),'agent')
+        with self.assertRaises(ValueError):self.act('permission',**{**args,'unit':'qilo-app-other.service'})
+        self.act('permission',**args)
+        with self.assertRaises(ValueError):self.act('permission',**args)
+        with self.assertRaises(ValueError):self.job('service','vps|watch|demo')
+        j=self.job('service','vps|restart|demo')
+        self.act('approve',id=j['id'])
+        self.k.act(self.key,dict(op='permission',**{**args,'previous':1,'level':0,'locked':True}),'desktop')
+        self.assertIsNone(self.k.work(self.key,'vps'))
+        with self.assertRaises(ValueError):self.act('permission',**args)
+        self.k.db.execute('UPDATE permissions SET seen=0')
+        with self.assertRaises(ValueError):self.k.act(self.key,dict(op='permission',**args),'desktop')
+        self.assertEqual(self.k.access(self.key,'x3|start|demo'),unit)
+
+    def test_revoke_watch_and_pending(self):
+        j=self.job('service','vps|watch|demo')
+        self.act('approve',id=j['id'])
+        with patch('fleet.policy',return_value={'demo':'qilo-app-demo.service'}),patch('fleet.state',return_value='active'):
+            self.do('vps')
+        self.assertTrue(self.k.snapshot(self.key)['watches'])
+        j=self.job('service','vps|restart|demo')
+        self.k.inventory(self.key,'vps',{'demo':'qilo-app-another.service'})
+        self.assertFalse(self.k.snapshot(self.key)['watches'])
+        with self.assertRaises(ValueError):self.act('approve',id=j['id'])
+        with self.assertRaises(ValueError):self.job('service','vps|restart|demo')
+
+    def test_cleanup_review(self):
+        import os
+        root=fleet.folder(self.root/'pc',self.scope)
+        doc=root/'资料.txt'
+        doc.write_text('safe')
+        part=root/('.part-'+'0'*20)
+        part.write_bytes(b'old')
+        fresh=root/('.part-'+'1'*20)
+        fresh.write_bytes(b'new')
+        os.utime(part,(1,1))
+        scan=self.job('workdir','pc|scan')
+        self.do('pc')
+        self.assertTrue(self.k.snapshot(self.key)['jobs'][0]['canClean'])
+        with self.assertRaises(ValueError):self.job('cleanup','x3|'+scan['id'])
+        j=self.job('cleanup','pc|'+scan['id'])
+        self.assertEqual(j['state'],'confirm')
+        self.assertIsNone(self.k.work(self.key,'pc'))
+        part.write_bytes(b'changed')
+        os.utime(part,(2,2))
+        self.act('approve',id=j['id'])
+        self.assertFalse(self.do('pc')['ok'])
+        self.assertTrue(part.exists())
+        scan=self.job('workdir','pc|scan')
+        self.do('pc')
+        self.act('approve',id=self.job('cleanup','pc|'+scan['id'])['id'])
+        self.assertTrue(self.do('pc')['ok'])
+        self.assertFalse(part.exists())
+        self.assertEqual(doc.read_text(),'safe')
+        self.assertTrue(fresh.exists())
+
+    def test_terminal_drops_removed_pair_only(self):
+        import terminal
+        from unittest.mock import Mock
+        stop=Mock()
+        stop.is_set.side_effect=lambda:stop.wait.call_count>=3
+        grants={'bound':{'cloud':self.key,'fleet':True}}
+        with patch.object(terminal,'devices',side_effect=[grants,grants,{}]), \
+             patch.object(terminal.continuity,'WorkLink') as link, \
+             patch.object(terminal,'poll',return_value=False) as poll:
+            terminal.serve(stop)
+        link.assert_called_once_with(self.key)
+        link.return_value.close.assert_called_once()
+        self.assertEqual(poll.call_count,2)
+        self.assertEqual(stop.wait.call_count,3)
 
     def test_dispatch(self):
         self.act('toggle',kind='phone',enabled=True)

@@ -148,6 +148,9 @@ class Kernel:
           k TEXT PRIMARY KEY REFERENCES phones ON DELETE CASCADE, due INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS watches(
           k TEXT REFERENCES phones ON DELETE CASCADE,arg TEXT,due INTEGER,failed INTEGER,last INTEGER,PRIMARY KEY(k,arg));
+        CREATE TABLE IF NOT EXISTS permissions(
+          k TEXT REFERENCES phones ON DELETE CASCADE,site TEXT,alias TEXT,unit TEXT,level INTEGER,
+          locked INTEGER,seen INTEGER,PRIMARY KEY(k,site,alias));
         CREATE TABLE IF NOT EXISTS operations(
           k TEXT REFERENCES phones ON DELETE CASCADE,stamp INTEGER,action TEXT);
         CREATE TABLE IF NOT EXISTS jobs(
@@ -202,8 +205,58 @@ class Kernel:
                         (json.dumps(job,ensure_ascii=False),k,job['id']))
 
     def view(self,job):
-        return {**{n:job[n] for n in ('id','kind','name','state','created','arg','result','origin')},
+        return {'canClean':job['kind']=='workdir' and bool(job.get('manifest')) and time.time()-job['created']<600,**{n:job[n] for n in ('id','kind','name','state','created','arg','result','origin')},
                 'steps':[{n:s[n] for n in ('site','state','text','attempt')} for s in job['steps']]}
+
+    def permissions(self,k):
+        if 'service' not in self.allowed(k):return []
+        return [dict(r) for r in self.db.execute(
+            'SELECT site,alias,unit,level,locked,seen FROM permissions WHERE k=? ORDER BY site,alias',(k,))]
+
+    def access(self,k,arg):
+        site,verb,alias=arg.split('|')
+        if alias=='monitor' or verb=='unwatch':return ''
+        row=self.db.execute('SELECT unit,level FROM permissions WHERE k=? AND site=? AND alias=?',(k,site,alias)).fetchone()
+        if not row or row['level']<(2 if verb=='watch' else 1):
+            raise ValueError('请在任务页的服务权限中授权')
+        return row['unit']
+
+    def withdraw(self,k,site,alias,level):
+        if level<2:self.db.execute('DELETE FROM watches WHERE k=? AND arg=?',(k,site+'|watch|'+alias))
+        for j in self.jobs(k):
+            if j['kind']!='service' or j['state'] not in ACTIVE:continue
+            target,verb,name=j['arg'].split('|')
+            if (target,name)==(site,alias) and (level<1 or level<2 and verb=='watch'):
+                self.cancel(j,'授权已变更，已停止后续调度')
+                self.save(k,j)
+
+    def inventory(self,k,site,items):
+        # Only the site worker can report the locally authorized candidate list.
+        if site not in fleet.UNITS or not isinstance(items,dict) or len(items)>32:raise ValueError()
+        for alias,unit in items.items():
+            if not fleet.valid_unit(site,alias,unit):raise ValueError()
+        rows=self.db.execute('SELECT alias,unit FROM permissions WHERE k=? AND site=?',(k,site)).fetchall()
+        for alias,unit in rows:
+            if items.get(alias)!=unit:
+                self.withdraw(k,site,alias,0)
+                self.db.execute('DELETE FROM permissions WHERE k=? AND site=? AND alias=?',(k,site,alias))
+        for alias,unit in items.items():
+            self.db.execute("""INSERT INTO permissions VALUES(?,?,?,?,0,0,?)
+                ON CONFLICT(k,site,alias) DO UPDATE SET seen=excluded.seen""",(k,site,alias,unit,int(time.time())))
+
+    def change_permission(self,k,m,origin):
+        site,alias,level=m['site'],m['alias'],m['level']
+        if origin not in ('desktop','phone') or type(level)!=int or level not in (0,1,2):raise ValueError()
+        row=next((r for r in self.permissions(k) if r['site']==site and r['alias']==alias),None)
+        if not row or row['unit']!=m.get('unit') or row['level']!=m.get('previous'):raise ValueError()
+        if origin=='phone' and (row['locked'] or 'locked' in m):raise ValueError()
+        locked=m.get('locked',bool(row['locked']))
+        if type(locked)!=bool or (level>row['level'] and time.time()-row['seen']>600):raise ValueError()
+        self.db.execute('UPDATE permissions SET level=?,locked=? WHERE k=? AND site=? AND alias=?',
+                        (level,int(locked),k,site,alias))
+        if level<row['level']:self.withdraw(k,site,alias,level)
+        self.log(k,dict(kind='service',arg=site+'|'+alias,origin=origin,name='权限变更',
+                  state=['仅查看','允许启停','允许故障恢复'][level]+(' · 电脑锁定' if locked else ''),id=secrets.token_hex(4)))
 
     def snapshot(self,k):
         self.tick(k)
@@ -211,7 +264,7 @@ class Kernel:
         edge=self.connected() and bool(REMOTE.intersection(self.allowed(k)))
         schedule=self.db.execute('SELECT due FROM routines WHERE k=?',(k,)).fetchone()
         watches=[row[0] for row in self.db.execute('SELECT arg FROM watches WHERE k=?',(k,))]
-        return dict(watches=watches,nextWeekly=schedule[0] if schedule else None,edge=edge,plugins=self.catalog(k),jobs=[self.view(j) for j in sorted(self.jobs(k),key=lambda j:j['state'] not in ACTIVE)[:16]],
+        return dict(permissions=self.permissions(k),watches=watches,nextWeekly=schedule[0] if schedule else None,edge=edge,plugins=self.catalog(k),jobs=[self.view(j) for j in sorted(self.jobs(k),key=lambda j:j['state'] not in ACTIVE)[:16]],
                     online=['vps']+[s for s in ('pc','phone','x3') if (edge if s=='x3' and self.edge_seen else now-self.online.get((k,s),0)<(14 if s=='pc' else 35))])
 
     def submit(self,k,m,origin):
@@ -247,6 +300,13 @@ class Kernel:
         if not selected:raise ValueError()
         job=dict(id=secrets.token_hex(10),kind=kind,name=name,arg=arg,created=now,origin=origin,
                  state='confirm' if kind in WRITE else 'queued',result='',steps=[])
+        if kind=='cleanup':
+            site,uid=arg.split('|')
+            scan=next((x for x in jobs if x['id']==uid and x['state']=='done' and x['kind']=='workdir' and
+                       x['arg']==site+'|scan' and x.get('manifest') and now-x['created']<=600),None)
+            if not scan:raise ValueError('请先扫描可清理的文件')
+            job.update(manifest=scan['manifest'],name='清理 '+TERMINALS[site]+' · '+scan['result'])
+        if kind=='service':job['unit']=self.access(k,arg)
         if kind=='release':
             prev=next((v for v in jobs if v['kind']=='code' and v['state']=='done' and v['id']==arg.split('|')[1]),None)
             if not prev:raise ValueError()
@@ -318,6 +378,10 @@ class Kernel:
             if not {'service',arg.split('|')[0]}<=self.allowed(k):
                 self.db.execute('DELETE FROM watches WHERE k=? AND arg=?',(k,arg))
                 continue
+            try:self.access(k,arg)
+            except ValueError:
+                self.db.execute('DELETE FROM watches WHERE k=? AND arg=?',(k,arg))
+                continue
             if any(j['arg']==arg and j['state'] in ACTIVE for j in self.jobs(k)):continue
             try:j=self.submit(k,dict(kind='service',arg=arg,nonce=secrets.token_hex(20)),'routine')
             except ValueError:continue
@@ -379,6 +443,7 @@ class Kernel:
             op=m['op']
             if op=='list':return None
             if op=='run':return self.submit(k,m,origin)
+            if op=='permission':return self.change_permission(k,m,origin)
             if op=='toggle':
                 key=m['kind']
                 if key=='app' and origin!='phone':raise ValueError()
@@ -409,7 +474,7 @@ class Kernel:
                                 self.save(k,old)
                     for j in self.jobs(k):
                         depends=j['kind'] in fleet.CATALOG and (any(s['site']==key for s in j['steps']) or
-                            key=='library' and j['kind']=='transfer' and 'library' in j['arg'].split('|')[:2] or key=='code' and j['kind']=='release')
+                            key=='library' and j['kind']=='transfer' and 'library' in j['arg'].split('|')[:2] or key=='code' and j['kind']=='release' or key=='workdir' and j['kind']=='cleanup')
                         if j['state'] in ACTIVE and (depends or j['kind']==key or (j['kind']=='health' and any(s['site']==key for s in j['steps']))):
                             self.cancel(j,'插件已停用')
                             self.save(k,j)
@@ -417,6 +482,7 @@ class Kernel:
                 return None
             j=next((j for j in self.jobs(k) if j['id']==m['id']),None)
             if not j:raise ValueError()
+            if j['kind']=='service' and op=='approve' and self.access(k,j['arg'])!=j.get('unit'):raise ValueError()
             if j['kind']=='app' and op=='approve':
                 if origin!='phone' or m.get('review')!=j['arg'] or j['state']!='confirm' or 'app' not in self.allowed(k):raise ValueError()
                 j.update(state='queued',created=int(time.time()))
@@ -485,6 +551,13 @@ class Kernel:
             for j in sorted(reversed(self.jobs(k)),key=lambda job:job['kind']=='transfer'):
                 if j['state'] not in ('queued','running'):continue
                 managed=j['kind'] in fleet.CATALOG
+                if j['kind']=='service':
+                    try:authorized=self.access(k,j['arg'])==j.get('unit')
+                    except ValueError:authorized=False
+                    if not authorized:
+                        self.cancel(j,'服务未授权')
+                        self.save(k,j)
+                        continue
                 if managed and j['kind'] not in self.allowed(k):continue
                 for s in j['steps']:
                     if s['site'] not in sites:continue
@@ -499,6 +572,10 @@ class Kernel:
                         ok=receipt.get('ok') is True
                         s.update(text=text,state='done' if ok else 'failed')
                         if managed and ok:
+                            if j['kind']=='workdir' and j['arg']==worker+'|scan' and re.fullmatch('[a-f0-9]{64}',receipt.get('manifest','')):
+                                j['manifest']=receipt['manifest']
+                            if j['kind']=='diagnose' and j['arg']==worker+'|services' and 'units' in receipt:
+                                self.inventory(k,worker,receipt['units'])
                             if j['kind']=='transfer':
                                 if s.get('retries'):j['slow']=2
                                 elif j.get('slow') and s is j['steps'][-1]:j['slow']-=1

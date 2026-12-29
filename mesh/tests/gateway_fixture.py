@@ -19,7 +19,7 @@ def exercise():
     mobile.board_online=False
     mobile.monitor=mobile.reconcile=lambda:None
     mobile.supervise=lambda stop,log:stop.wait(12)
-    mobile.terminal.serve=lambda stop:stop.wait(12)
+    mobile.terminal.STATE=root  # Exercise the real poller against an isolated grant directory.
     start=asyncio.start_server
     async def local(handler,host,port,**kw):
         return await start(handler,'127.0.0.1',0,**kw)
