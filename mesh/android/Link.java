@@ -242,6 +242,9 @@ public class Link extends Service {
                                         BatteryManager power=getSystemService(BatteryManager.class);
                                         int level=power.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
                                         long space=new StatFs(getFilesDir().getPath()).getAvailableBytes();
+                                        JSONObject metrics=new JSONObject().put("free_gb",Math.round(space/107374182.4)/10.0);
+                                        if(level>=0&&level<=100)metrics.put("battery",level);
+                                        receipt.put("metrics",metrics);
                                         result=String.format(Locale.CHINA,"电量 %s%s · 剩余空间 %.1f GiB",
                                             level>=0&&level<=100?level+"%":"未知",power.isCharging()?"（充电中）":"",space/1073741824.0);
                                     }

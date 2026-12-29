@@ -68,7 +68,7 @@ fi
 if test -e "$unit"; then grep -qx 'Description=Jarvis continuity gateway' "$unit" || exit 22; fi
 cd "$d"
 temp=$(mktemp -d)
-trap 'rm -f "$temp/install_ops.sh" "$temp/system_ops.py" "$temp/system_metrics.py" "$temp/life.py" "$temp/fleet.py" "$temp/library_store.py" "$temp/pypdf.whl" "$temp/edge" "$temp/admin" "$temp/provider" "$temp/standby.py" "$temp/federation.py" "$temp/kernel.py" "$temp/unit" "$temp/model-hub.mjs" "$temp/portable-tools.mjs"; rmdir "$temp"' EXIT
+trap 'rm -f "$temp/install_ops.sh" "$temp/system_ops.py" "$temp/system_metrics.py" "$temp/life.py" "$temp/fleet.py" "$temp/library_store.py" "$temp/pypdf.whl" "$temp/edge" "$temp/admin" "$temp/provider" "$temp/standby.py" "$temp/initiative.py" "$temp/federation.py" "$temp/kernel.py" "$temp/unit" "$temp/model-hub.mjs" "$temp/portable-tools.mjs"; rmdir "$temp"' EXIT
 tar --no-same-owner -xf - -C "$temp"
 if test -e admin; then cmp -s admin "$temp/admin" || exit 23; fi
 if ! test -x sdk/bin/node; then
@@ -98,6 +98,7 @@ install -m 644 "$temp/kernel.py" kernel.py
 install -m 644 "$temp/life.py" life.py
 install -m 644 "$temp/library_store.py" library_store.py
 install -m 644 "$temp/pypdf.whl" pypdf.whl
+install -m 644 "$temp/initiative.py" initiative.py
 install -m 644 "$temp/federation.py" federation.py
 install -m 644 "$temp/standby.py" standby.py
 install -m 644 "$temp/portable-tools.mjs" sdk/portable-tools.mjs
@@ -129,6 +130,7 @@ openssl x509 -in server.pem -outform PEM
            'portable-tools.mjs':(Path(__file__).resolve().parents[1]/'agent-bridge/portable-tools.mjs').read_bytes(),
            'model-hub.mjs':(Path(__file__).resolve().parents[1]/'agent-bridge/model-hub.mjs').read_bytes(),
            'edge':EDGE.read_bytes(),'admin':ADMIN.read_bytes(),'provider':provider.encode(),'unit':UNIT.encode(),
+           'initiative.py':Path(__file__).with_name('initiative.py').read_bytes(),
            'federation.py':Path(__file__).with_name('federation.py').read_bytes(),
            'standby.py':Path(__file__).with_name('standby.py').read_bytes()}
     data=subprocess.run(vps_args(physical_sources(target)[0])+[target,cmd],input=archive(files),

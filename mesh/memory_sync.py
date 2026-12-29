@@ -63,6 +63,7 @@ class Mirror:
                 self.known.add(owner)
                 self.save()
             desired={r['id']:r['text'] for r in result['notes'] if r.get('source')!='mem0'}
+            desired.update({r['id']:r['text'] for r in result.get('habits',[])})
             for row in self.memory.get_all(user_id=owner,limit=128)['results']:
                 note=(row.get('metadata') or {}).get('note_id')
                 if note in desired and row['memory']==desired[note]:

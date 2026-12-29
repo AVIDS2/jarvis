@@ -47,6 +47,7 @@ class Federation:
         size=0
         more=None
         for t in self.db.execute('SELECT rowid,* FROM turns WHERE k=? AND rowid<? ORDER BY rowid DESC',(k,before)):
+            if t['source']=='initiative' and t['phase']!='done':continue
             links=json.loads(t['trace'] or '[]')
             if any((self.s.receipt(k,jobs,v) or {}).get('kind') not in allowed for v in links):continue
             cost=len((t['question']+t['answer']).encode())+len(links)*240+360
@@ -114,6 +115,7 @@ class Federation:
         with self.db:
             changed=self.db.execute("UPDATE turns SET phase='interrupted' WHERE k=? AND uid=? AND phase IN ('running','queued')",(k,uid)).rowcount
         if changed:
+            self.b.initiative.finish(k,uid,'interrupted')
             self.notify(k,uid,'assistant.interrupted')
             self.active.pop((k,uid),None)
             running=self.active.get(k)
@@ -155,11 +157,13 @@ class Federation:
                 self.active[k]=(uid,task)
                 try:
                     answer=await asyncio.wait_for(task,105)
-                    self.update(k,uid,answer=answer,phase='done')
+                    phase,answer=self.b.initiative.finish(k,uid,'done',answer)
+                    self.update(k,uid,answer=answer,phase=phase)
                     self.notify(k,uid,'assistant.completed')
                 except asyncio.CancelledError:
                     if not task.cancelled():raise
                 except Exception:
+                    self.b.initiative.finish(k,uid,'failed')
                     with self.db:self.db.execute("UPDATE turns SET phase='failed' WHERE k=? AND uid=? AND phase='running'",(k,uid))
                     self.notify(k,uid,'error','本轮未完成，请查看任务回执后再试')
                 finally:
@@ -228,7 +232,10 @@ class Federation:
 
     async def execute(self,k,row,parent=None):
         uid,site,text=row['uid'],row['owner'],row['question']
+        proactive=bool(self.db.execute("SELECT 1 FROM turns WHERE k=? AND uid=? AND source='initiative'",(k,uid)).fetchone())
         messages=await self.context(k,uid,text,parent is None)
+        if proactive and parent is None:
+            messages[-1]['content']=self.b.initiative.prompt(k,uid)
         kernel=self.s.kernel
         plugins=[p for p in kernel.catalog(k) if p['enabled']]
         trace=[] if parent is None else parent
@@ -242,6 +249,9 @@ class Federation:
                 plugins.append(dict(key='delegate',name='向在线 Pi 节点委派子任务，写入须已授权并由用户确认',
                    hint='终端|完整子任务。可用终端 '+','.join(peers)+'。用户指定委派时由该节点执行，不得绕过拒绝。'))
                 messages[0]['content']+=' 你正在'+site+'执行。用户明确指定其他节点协作或独立分析时用 kernel_delegate 委派，自行汇总结果。'
+        if proactive and parent is None:
+            plugins.append(dict(key='outcome',name='结束本次主动评估，记录选择和面向用户的简短结论',
+                hint='quiet|理由 或 notify|提醒正文 或 later|分钟|复查说明 或 handoff|节点|交接说明。最终选择只提交一次。'))
         permitted={p['key'] for p in plugins}
         answer=''
         async def emit(e):
@@ -254,8 +264,10 @@ class Federation:
             self.publish(k,False)
         async def invoke(call):
             self.valid(k,uid)
+            if proactive and not self.b.initiative.allowed(k):raise ValueError()
             if call['kind']=='progress':return [job for job in kernel.snapshot(k)['jobs'] if job['kind'] in kernel.allowed(k)][:5]
             if call['kind'] not in permitted:raise ValueError()
+            if call['kind']=='outcome':return self.b.initiative.outcome(k,uid,call['arg'])
             if call['kind']=='delegate':
                 peer,goal=call.get('arg','').split('|',1)
                 if peer not in peers or not goal.strip() or len(goal)>600:raise ValueError()
@@ -275,9 +287,10 @@ class Federation:
                     self.publish(k)
             nonce=hashlib.sha256((uid+':'+str(len(trace))).encode()).hexdigest()
             request=dict(op='run',kind=call['kind'],arg=call.get('arg',''),nonce=nonce)
-            if parent is None:job=kernel.act(k,request,'agent')
+            origin='initiative' if proactive else 'agent'
+            if parent is None:job=kernel.act(k,request,origin)
             else:
-                with self.db:job=kernel.submit(k,request,'agent',site)
+                with self.db:job=kernel.submit(k,request,origin,site)
             trace.append(job['id'])
             self.update(k,uid,trace=json.dumps(trace))
             self.publish(k)

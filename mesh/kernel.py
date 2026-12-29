@@ -271,7 +271,7 @@ class Kernel:
         edge=self.connected() and bool(REMOTE.intersection(self.allowed(k)))
         schedule=self.db.execute('SELECT due FROM routines WHERE k=?',(k,)).fetchone()
         watches=[row[0] for row in self.db.execute('SELECT arg FROM watches WHERE k=?',(k,))]
-        return dict(flow=self.store.flow.view(k) if self.store.flow else None,permissions=self.permissions(k),watches=watches,nextWeekly=schedule[0] if schedule else None,edge=edge,plugins=self.catalog(k),jobs=[self.view(j) for j in sorted(self.jobs(k),key=lambda j:j['state'] not in ACTIVE)[:16]],
+        return dict(initiative=self.store.initiative.view(k) if getattr(self.store,'initiative',None) else None,flow=self.store.flow.view(k) if self.store.flow else None,permissions=self.permissions(k),watches=watches,nextWeekly=schedule[0] if schedule else None,edge=edge,plugins=self.catalog(k),jobs=[self.view(j) for j in sorted(self.jobs(k),key=lambda j:j['state'] not in ACTIVE)[:16]],
                     online=['vps']+[s for s in ('pc','phone','x3') if (edge if s=='x3' and self.edge_seen else now-self.online.get((k,s),0)<(14 if s=='pc' else 35))])
 
     def submit(self,k,m,origin,delegate=None):
@@ -457,6 +457,7 @@ class Kernel:
             op=m['op']
             if op=='list':return None
             if op=='run':return self.submit(k,m,origin)
+            if op=='initiative':return self.store.initiative.command(k,m,origin)
             if op=='permission':return self.change_permission(k,m,origin)
             if op=='toggle':
                 key=m['kind']
@@ -469,6 +470,7 @@ class Kernel:
                 if m['enabled']:disabled.discard(key)
                 else:
                     disabled.add(key)
+                    if key in ('proactive','context','fusion') and self.store.initiative and self.store.initiative.goal(k):self.store.initiative.forget(k)
                     self.db.execute('DELETE FROM summaries WHERE k=?',(k,))
                     self.db.execute("INSERT INTO history_generation VALUES(?,1) ON CONFLICT(k) DO UPDATE SET rev=rev+1",(k,))
                     if key in ('service','vps','x3'):
@@ -498,6 +500,8 @@ class Kernel:
                 return None
             j=next((j for j in self.jobs(k) if j['id']==m['id']),None)
             if not j:raise ValueError()
+            if op in ('approve','cancel') and origin in ('desktop','phone') and j['origin']=='initiative' and j['state']=='confirm':
+                self.store.initiative.learn(k,op)
             if op in ('approve','retry'):
                 if origin not in ('desktop','phone'):raise ValueError()
                 if j.get('delegate') and not self.can_delegate(k,j['delegate'],j['kind']):raise ValueError()
@@ -564,6 +568,8 @@ class Kernel:
         if worker in ('pc','x3') and not self.db.execute('SELECT 1 FROM controls WHERE k=? AND fleet=1',(k,)).fetchone():raise ValueError()
         self.online[k,worker]=time.time()
         self.tick(k)
+        observer=getattr(self.store,'initiative',None)
+        if observer and receipt:observer.telemetry(k,worker,receipt)
         sites=('pc','x3') if worker=='pc' and not self.edge_seen else (worker,)
         with self.db:
             # A large transfer must yield between blocks to interactive checks and commands.
@@ -651,4 +657,5 @@ class Kernel:
                             task.update(content=j['steps'][0]['text'],id=j['id'])
                         if j['kind']=='inbox':task.update(content=j['arg'],id=j['id'])
                         return task
+        if observer and not receipt:return observer.telemetry(k,worker)
         return None
