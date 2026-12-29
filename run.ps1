@@ -5,9 +5,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
-if (Test-Path "$root\runtime\tools\python\python.exe") {
+$compact=Test-Path "$root\runtime\compact-base"
+if ($compact -or (Test-Path "$root\runtime\tools\python\python.exe")) {
   . "$root\distribution\bootstrap.ps1"
-  Initialize-JarvisTools "$root\runtime"
+  Initialize-JarvisTools "$root\runtime" -NodeOnly:$compact
 }
 if (Test-Path "$root\runtime\desktop.key") {
   $secret = Get-Content "$root\runtime\desktop.key" -Raw | ConvertTo-SecureString
@@ -49,12 +50,29 @@ if (Test-Path $voicePython) { $env:PYTHON = $voicePython; $env:MINIMIND_PYTHON =
 $webRoot = Join-Path $root "..\pi-web"
 $webUrl = "http://127.0.0.1:30141/"
 
-if (-not (Test-Path $env:PYTHON)) {
+if (!(Test-Path $voicePython) -and (Test-Path "$root\runtime\mobile-env\Scripts\python.exe")) {
+  $env:PYTHON="$root\runtime\mobile-env\Scripts\python.exe"
+  $env:MINIMIND_PYTHON=$env:PYTHON
+}
+if (!$compact -and !(Test-Path $env:PYTHON)) {
   throw "Cloud Python environment is missing. Run: python -m venv jarvis/.venv; jarvis/.venv/Scripts/python -m pip install -r jarvis/requirements-cloud.txt"
 }
 
 $bridgePort = [int]$env:JARVIS_PORT
 $bridgeReady = Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $bridgePort -State Listen -ErrorAction SilentlyContinue
+if (Test-Path -LiteralPath "$root\runtime\storage.json") {
+  if (!$bridgeReady) {
+    & node "$root\distribution\storage.cjs"
+    if ($LASTEXITCODE) { throw 'Qilo data drive unavailable' }
+  }
+  $storage=(Get-Content -LiteralPath "$root\runtime\storage.json" -Encoding UTF8 -Raw | ConvertFrom-Json).active
+  if (!(Test-Path -LiteralPath $storage -PathType Container)) { throw 'Qilo data drive unavailable' }
+  $env:QILO_STORAGE=$storage
+  $env:JARVIS_DATA_ROOT=$storage
+  $env:JARVIS_ASR_DIR=Join-Path $storage "asr-stream"
+  $env:JARVIS_FINAL_ASR_DIR=Join-Path $storage "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17"
+  $env:JARVIS_MELO_DIR=Join-Path $storage "vits-melo-tts-zh_en"
+}
 if (-not $bridgeReady) {
   Start-Process node -ArgumentList "bridge.mjs" -WorkingDirectory (Join-Path $root "agent-bridge") -WindowStyle Hidden
   Start-Sleep -Milliseconds 500
@@ -109,7 +127,9 @@ if ($Ui -eq "web") {
 Push-Location (Join-Path $root "..\whispera\electron-app")
 try {
   if ($Ui -eq "react") {
-    npm.cmd run start:react
+    if ($compact) {
+      & "$root\runtime\electron\electron.exe" "$root\..\whispera\electron-app"
+    } else { npm.cmd run start:react }
   } else {
     npm start
   }

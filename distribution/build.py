@@ -24,7 +24,20 @@ with tempfile.TemporaryDirectory() as staging:
     subprocess.run(["git","archive","HEAD","--format=zip","-o",str(temp/"core.zip")],cwd=root,check=True)
     with zipfile.ZipFile(temp/"core.zip") as z:
         z.extractall(temp/"jarvis")
+    # Compile once on the build host, using only the public visualizer.
+    ui = root.parent / "whispera/electron-app/renderer-react"
+    dist = temp/"compiled"
+    if (ui/"public/character-scene.js").read_bytes().replace(b"\r\n",b"\n") != (here/"scene.js").read_bytes().replace(b"\r\n",b"\n"):
+        raise ValueError("Use a clean public renderer checkout")
+    subprocess.run(["node","node_modules/vite/bin/vite.js","build","--outDir",str(dist)],cwd=ui,check=True)
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for file in dist.rglob("*"):
+            if not file.is_file():
+                continue
+            rel = file.relative_to(dist).as_posix()
+            if rel not in {"index.html","character-scene.js","icons.svg","favicon.svg","pcm-capture.js"} and not re.fullmatch(r"assets/[^/]+\.(?:css|js|woff2|svg|png|wasm)",rel):
+                raise ValueError(rel)
+            z.write(file,"whispera/electron-app/renderer-react/dist/"+rel)
         for directory in (temp/"jarvis",voice):
             for file in sorted(directory.rglob("*")):
                 if not file.is_file():
@@ -54,7 +67,7 @@ with tempfile.TemporaryDirectory() as staging:
 voiceIcon=root.parent/"whispera/electron-app/build/icon.ico"
 compiler = Path(os.environ["WINDIR"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 subprocess.run([str(compiler),"/nologo","/platform:x64","/win32icon:"+str(voiceIcon),"/target:winexe","/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll","/reference:System.Security.dll","/optimize",
-                "/reference:System.IO.Compression.FileSystem.dll","/out:"+str(exe),
+                "/reference:System.IO.Compression.dll","/reference:System.IO.Compression.FileSystem.dll","/out:"+str(exe),
                 "/resource:"+str(archive)+",desktop.zip",str(here/"Jarvis.cs"),str(here/"Welcome.cs")],check=True)
 extracted = Path(subprocess.check_output([str(exe),"--check"],text=True).strip())
 with zipfile.ZipFile(archive) as z:

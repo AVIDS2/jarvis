@@ -10,12 +10,11 @@ $envFile = Join-Path $root '.env'
 $guard = [IO.File]::Open("$runtime\install.lock",'OpenOrCreate','ReadWrite','None')
 try {
   Write-Output 'J9:tools'
-  if (!(Test-Path $marker) -and [IO.DriveInfo]::new([IO.Path]::GetPathRoot($runtime)).AvailableFreeSpace -lt 6GB) {
-    throw 'J9:space'
-  }
-  Initialize-JarvisTools $runtime
+  $compact=Test-Path "$runtime\compact-base"
+  Initialize-JarvisTools $runtime -NodeOnly:($compact -and !$LocalVoice)
   if (!(Test-Path $marker)) {
-    foreach ($dir in @((Join-Path $root 'agent-bridge'), $app, (Join-Path $app 'renderer-react'))) {
+    if (!$compact) {
+    foreach ($dir in @((Join-Path $root 'agent-bridge'), $app)) {
       Write-Output 'J9:desktop'
       Push-Location $dir
       try {
@@ -28,15 +27,26 @@ try {
     }
     Write-Output 'J9:mobile'
     & "$root\setup-mobile.ps1" -PrepareOnly
-    Write-Output 'J9:packages'
-    & "$root\setup-streaming.ps1"
+    }
+    if (!(Test-Path (Join-Path $app 'renderer-react\dist\index.html'))) {
+      Push-Location (Join-Path $app 'renderer-react')
+      try {
+        npm.cmd ci --no-audit --no-fund --prefer-offline
+        if ($LASTEXITCODE) { throw 'Renderer dependencies failed' }
+        npm.cmd run build
+        if ($LASTEXITCODE) { throw 'Renderer build failed' }
+      } finally { Pop-Location }
+    }
     if (!(Test-Path (Join-Path $app 'renderer-react\dist\index.html'))) { throw 'Missing renderer' }
     Write-Output 'J9:upgrade'
+    if (!$compact) {
     & $env:JARVIS_BOOTSTRAP_PY -B "$PSScriptRoot\migrate.py"
     if ($LASTEXITCODE) { throw 'Cannot verify profile migration' }
+    }
     New-Item -ItemType File -Path $marker -Force | Out-Null
   }
   if ($LocalVoice) {
+    & "$root\setup-streaming.ps1" -SkipMemory
     Write-Output 'J9:optional'
     & "$root\setup-local-voice.ps1"
   }
@@ -48,9 +58,9 @@ if (!(Test-Path $envFile)) {
     if ($key.Length -lt 8) { throw 'Missing API key' }
     ConvertFrom-SecureString $key | Set-Content -Path "$runtime\desktop.key" -Encoding Ascii -NoNewline
   }
-  [IO.File]::WriteAllLines($envFile, [string[]]@('JARVIS_PORT=3030','JARVIS_ASSISTANT_NAME=Jarvis','JARVIS_VOICE_PROFILE=streaming'), [Text.UTF8Encoding]::new($false))
+  [IO.File]::WriteAllLines($envFile, [string[]]@('JARVIS_PORT=3030','JARVIS_ASSISTANT_NAME=Qilo','JARVIS_VOICE_PROFILE=streaming'), [Text.UTF8Encoding]::new($false))
 }
-if (!(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 19446 -State Listen -ErrorAction SilentlyContinue)) {
+if ((Test-Path "$runtime\mobile-env\mobile.ready") -and !(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 19446 -State Listen -ErrorAction SilentlyContinue)) {
   Start-Process -FilePath "$runtime\mobile-env\Scripts\pythonw.exe" -ArgumentList @('-B', ('"'+$root+'\mesh\gateway.py"')) -WorkingDirectory $root -WindowStyle Hidden
 }
 & "$root\run.ps1"

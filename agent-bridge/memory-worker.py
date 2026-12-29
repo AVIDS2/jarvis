@@ -10,7 +10,7 @@ root = Path(__file__).resolve().parents[1]
 data = Path(sys.argv[1]) / "mem0"
 data.mkdir(parents=True, exist_ok=True)
 os.environ.update(MEM0_DIR=str(data), MEM0_TELEMETRY="false", HF_HUB_DISABLE_TELEMETRY="1",
-                  FASTEMBED_CACHE_PATH=str(root / "runtime/embeddings"), HF_HUB_OFFLINE="1")
+                  FASTEMBED_CACHE_PATH=str(Path(os.getenv("QILO_STORAGE") or root / "runtime") / "embeddings"), HF_HUB_OFFLINE="1")
 # Mem0 auto-detects this key even with a different explicit base URL.
 os.environ.pop("OPENROUTER_API_KEY", None)
 output = sys.stdout
