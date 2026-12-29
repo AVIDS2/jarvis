@@ -214,7 +214,8 @@ class Page(BaseHTTPRequestHandler):
             code=invite(voice=True,local=address,session=data.get('session',[''])[0])
             return self.qr(code)
         if self.path=='/invite':
-            if not has_relay(): return self.send_error(400)
+            if not has_relay() or ('portable' in data and not continuity.CERT.exists()):
+                return self.page('<h2>随身服务暂不可用</h2><p>可以先用同一 Wi-Fi 直连。</p><a href="/">返回连接方式</a>')
             code=invite('voice' in data,'share' in data,data.get('session',[''])[0],'portable' in data and continuity.CERT.exists(),'mem0' in data,'fleet' in data)
             return self.qr(code)
         if self.path in ('/notes','/save-note'):
@@ -242,7 +243,8 @@ class Page(BaseHTTPRequestHandler):
     def qr(self,code):
         out=io.BytesIO()
         qrcode.make(code).save(out,format='PNG')
-        return self.page('<h1>用 Jarvis 扫码</h1><p>在 Android 打开「连接手机」，扫描下方二维码。</p><img width="296" alt="五分钟内有效的配对码" src="data:image/png;base64,'+
+        mode='随身模式' if code.startswith('J5|') else ('同一 Wi-Fi 直连' if code.split('|')[1] in local_addresses() else '远程连接')
+        return self.page('<h1>'+mode+'</h1><p>在 Android 打开栖络，点击首页的「扫码配对」。</p><img width="296" alt="五分钟内有效的配对码" src="data:image/png;base64,'+
             base64.b64encode(out.getvalue()).decode()+'"><p>仅限本人，五分钟内有效一次。请勿转发。</p><details><summary>手动连接串</summary><textarea readonly>'+html.escape(code)+'</textarea></details><a href="/">返回设备中心</a>')
     def do_GET(self):
         if self.headers.get('Host')!=ORIGIN[7:] or self.path!='/': return self.send_error(403)
@@ -256,34 +258,55 @@ class Page(BaseHTTPRequestHandler):
         try: sid=(STATE/'current-session.txt').read_text().strip()
         except OSError: pass
         share_session=('<label><input type=checkbox name=session value="'+html.escape(sid)+'"> 电脑实时语音接续当前会话，仅限本人</label>') if sid else ''
-        portable=('<label><input type=checkbox name=portable checked> 随身模式 · 电脑关机后仍能用（跨端插件需 0.6 版）</label>'
-          '<p>随身对话通过你的 VPS 调用所选模型。开启共享后，随身记忆和最近 8 轮随身对话保存在 VPS，相关内容会发送给所选厂商。电脑工具和 X3 任务需要对应设备在线。</p>') if continuity.CERT.exists() else ''
+        relay_ready=has_relay()
+        portable=relay_ready and continuity.CERT.exists()
         phones=''.join('<form method=post action="/revoke">'+field+
           '<input type=hidden name=key value="'+key+'">'+html.escape(d['id'])+(' · mem0' if d.get('mem0') else '')+(' · 语音与工具' if d['voice'] else ' · 任务')+
           (' <button formaction=/notes>随身记忆</button>' if d.get('cloud') and d.get('share') else '')+' <button>撤销</button></form>' for key,d in grants().items() if not d.get('retired'))
         addresses=local_addresses()
         options=''.join('<option>'+ip+'</option>' for ip in addresses)
         lan=('<form method=post action="/local">'+field+'<h2>同一 Wi-Fi 直连</h2>'
-             '<p>保持电脑和 Jarvis 在线，无需服务器或开发板。仅在可信家庭网络使用，允许 Windows 专用网络访问。换网后地址改变需重新配对。</p>'
+             '<p>适合在家使用。手机和电脑连接同一网络，电脑需要保持开机。</p>'
              '<label>电脑地址 <select name=address>'+options+'</select></label>'
-             '<label><input type=checkbox name=voice value=yes required> 允许本人手机使用电脑的语音、文字和智能体工具</label>'+share_session+
-             '<p>录音发至本机，文字和相关记忆会发送给所选模型。</p><button>生成直连二维码</button></form>' if addresses else
-             '<p>未找到局域网地址。请连接 Wi-Fi，再刷新此页。</p>')
-        cloud=('<h2>服务器连接</h2>'+devices+'<form method=post action="/invite">'+field+portable+
-          '<label><input type=checkbox name=fleet> 开放跨端插件（随身模式）。允许读取设备信息、统计项目文件。开启共享记忆后，可用 X3 资料库。确认后可保存项目记录、支出及向电脑交付文本或周报。</label>'+
-          '<label><input type=checkbox name=share> 允许读写共享记忆与提醒</label>'+
-          ('<label><input type=checkbox name=mem0> 双向同步 mem0（需同时开启随身模式和共享）。将电脑最近 24 条长期记忆同步到 VPS 和所选模型，并把手机笔记导入电脑。撤销时移除同步副本。</label>' if continuity.CERT.exists() else '')+
-          '<label><input type=checkbox name=voice> 允许语音、文字和电脑智能体工具</label>'+share_session+
-          '<p>只给自己的手机开启语音。授权后可以调用桌面工具，文本和相关记忆会发送给模型服务商。</p>'+
-          '<button>生成配对二维码</button></form>') if has_relay() else ''
-        self.page('<h1>连接手机</h1>'+(cloud+'<hr>' if cloud else '')+lan+
+             '<label><input type=checkbox name=voice value=yes required> 允许我的手机使用这台电脑的语音、对话和工具</label>'+share_session+
+             '<p>仅在可信网络使用。录音发给电脑，文字和相关记忆发送给所选模型。电脑地址变化后需要重新配对。</p>'
+             '<button>生成直连码</button></form>' if addresses else
+             '<section><h2>同一 Wi-Fi 直连</h2><p>未找到局域网地址。请连接 Wi-Fi，再刷新此页。</p></section>')
+        cloud=('<form method=post action="/invite">'+field+
+          ('<input type=hidden name=portable value=yes><h2>随身模式</h2><p>电脑关机后，手机仍能独立对话。需要访问电脑或开发板时，对应设备须在线。</p>'
+           if portable else '<h2>远程连接</h2><p>通过服务器连接桌面服务，电脑需要保持在线。</p>')+
+          '<label><input type=checkbox name=voice> 允许对话、语音和电脑工具</label>'
+          '<p>仅授权自己的手机。文字和相关记忆会发送给所选模型。仅使用任务时可不勾选。</p>'
+          '<details><summary>其他权限</summary>'+
+          '<label><input type=checkbox name=share> 共享记忆和提醒</label>'+
+          ('<p>启用共享会在随身服务器保存记忆和最近 8 轮对话。</p>'
+           '<label><input type=checkbox name=mem0> 与电脑长期记忆同步（需开启共享）</label>'
+           '<p>最近 24 条电脑记忆同步到服务器和所选模型，手机笔记导入电脑。撤销时移除同步副本。</p>'
+           '<label><input type=checkbox name=fleet> 使用跨端插件</label>'
+           '<p>允许读取设备信息、统计文件。共享开启后可查开发板资料库。写入和交付需逐次确认。</p>' if portable else '')+
+          share_session+'</details><button>'+('生成随身码' if portable else '生成远程码')+'</button></form>') if relay_ready else ''
+        if not portable:
+            cloud+='<section><h2>随身模式</h2><p>尚未连接随身服务。可先用同一 Wi-Fi 直连，或请服务管理员开通随身服务。</p></section>'
+        self.page('<h1>连接手机</h1><p>选择连接方式，生成二维码，再用手机打开栖络 点击「扫码配对」。</p>'+
+          (cloud+lan if portable else lan+cloud)+
           '<form method=post action="/close">'+field+'<button class=minor>取消未使用的二维码</button></form>'+
           ('<hr><h2>已配对</h2>'+phones if phones else '')+
-          ('<p><a href="https://127.0.0.1:19443/">管理任务与共享权限 ↗</a></p>' if board_online else '')+
+          ('<details><summary>开发板状态</summary>'+devices+'</details><p><a href="https://127.0.0.1:19443/">管理任务与共享权限 ↗</a></p>' if board_online else '')+
           '<hr><details><summary>网关维护</summary><p>手机会短暂断开，未使用的二维码会失效。保留设备配对、密钥与开机设置。</p>'+
           '<form method=post action="/restart">'+field+'<button name=confirm value=restart>重启本机网关</button></form></details>')
     def page(self,body):
-        data=('<!doctype html><html lang=zh><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Jarvis · 设备中心</title><style>body{background:#0b1017;color:#edf1fa;font:16px/1.65 system-ui;margin:6vh auto;max-width:520px;padding:24px}b,a{color:#74e4ca}p{color:#b3c2d7}label{display:block;padding:6px 0}button{cursor:pointer;border:0;padding:11px 18px;border-radius:20px;background:#85eed3;color:#0d2420;font-weight:bold;margin:6px 0}hr{border:1px solid #24303e}body{background:#101216;margin:5vh auto;font-size:15px;color:#f2f4f9}b{letter-spacing:3px}h1{font-size:30px;margin:4px 0 24px}h2{font-size:18px}form,details{background:#1a1e26;border-radius:20px;padding:16px 20px;margin-bottom:12px}form h2{margin:0}label,summary{cursor:pointer}button,select,textarea{font:inherit;font-weight:500;border-radius:12px}input{accent-color:#819fff}button{background:#aeccff;color:#101830;width:100%}button:hover{filter:brightness(1.1)}select,textarea{padding:6px 10px;background:#101216;color:white}select{margin-left:12px}textarea{width:95%}img{display:block;margin:20px auto;border-radius:16px;max-width:100%}.minor,form[action="/close"]{padding:0;background:none;color:#a5b3c8;font-size:14px}hr{border:0;border-top:1px solid #292f39;margin:24px 0}a,b{color:#a7c8ff}</style><b>JARVIS · 0.9</b>'+body+'</html>').encode()
+        data=('<!doctype html><html lang=zh><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>栖络 Qilo · 设备中心</title><style>'
+              'html{color-scheme:light dark;--bg:#f6f8ff;--card:#e9effa;--ink:#1d273a;--muted:#4d607c;--accent:#345ba9;--on:#fff}'
+              '@media(prefers-color-scheme:dark){html{--bg:#11141b;--card:#1e232e;--ink:#edf1f9;--muted:#acb8ca;--accent:#adc8ff;--on:#102f60}}'
+              '*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);font:15px/1.6 system-ui;margin:4vh auto;max-width:570px;padding:20px}'
+              'h1{font-size:30px;margin:6px 0}h2{margin:0;font-size:20px}a,b{color:var(--accent)}p{color:var(--muted);margin:8px 0 14px}'
+              'form,section,details{background:var(--card);border-radius:24px;padding:20px 23px;margin:12px 0}form details{padding:0}'
+              'label,summary{display:block;cursor:pointer;padding:7px 0}summary{color:var(--accent);display:list-item}'
+              'button,select,textarea{font:inherit;border:none;padding:10px 16px;border-radius:22px;background:var(--bg);color:var(--ink)}'
+              'input{accent-color:var(--accent);vertical-align:middle}input[type=checkbox]{width:18px;height:18px;margin:0 8px 2px 0}'
+              'button{cursor:pointer;background:var(--accent);color:var(--on);width:100%;font-weight:600;margin:5px 0}button:hover{filter:brightness(1.1)}'
+              'hr{border:0;margin:14px 0}textarea{width:100%;height:110px;resize:vertical}img{display:block;margin:20px auto;border-radius:18px;max-width:100%}'
+              '.minor,form[action="/close"]{padding:0;background:none;color:var(--muted)}select{margin-left:10px}</style><b>栖络 Qilo　/　设备管理</b>'+body+'</html>').encode()
         self.send_response(200)
         self.send_header('Content-Type','text/html; charset=utf-8')
         self.send_header('Cache-Control','no-store')

@@ -152,7 +152,12 @@ public class Home extends Activity {
         root.addView(preview);
     }
     public void onRequestPermissionsResult(int id,String[] p,int[] g){
-        if(g.length==0||g[0]!=PackageManager.PERMISSION_GRANTED){info("可在系统设置中开启权限");return;}
+        if(g.length==0||g[0]!=PackageManager.PERMISSION_GRANTED){
+            if(id==1)info("无法使用相机，请改用连接串配对");
+            else if(id==2)info("语音对话需要麦克风权限");
+            else if(id!=3)info("未获得所需权限");
+            return;
+        }
         if(id==83)inputs.calendar();
         if(id==84)inputs.place();
         if(id==1)scanCamera();

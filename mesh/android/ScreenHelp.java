@@ -77,7 +77,7 @@ public final class ScreenHelp extends AccessibilityService{
         String pkg=String.valueOf(root.getPackageName()).toLowerCase(java.util.Locale.ROOT);
         if(blocked(pkg))return;
         AlertDialog box=new AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("Jarvis · 当前应用")
+            .setTitle("栖络 · 当前应用")
             .setItems(new String[]{"预览可见文字","向下一页","向上一页","返回"},(d,which)->{
                 if(which==3){performGlobalAction(GLOBAL_ACTION_BACK);return;}
                 StringBuilder b=new StringBuilder();

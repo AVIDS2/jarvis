@@ -50,7 +50,7 @@ public class Link extends Service {
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL,"设备连接",NotificationManager.IMPORTANCE_LOW));
         nm.createNotificationChannel(new NotificationChannel("jarvis_alerts","跨端提醒",NotificationManager.IMPORTANCE_DEFAULT));
-        startForeground(4,note("Jarvis","跨端连接已开启 · 点击返回",true));
+        startForeground(4,note("栖络 Qilo","跨端连接已开启 · 点击返回",true));
         live=this;
     }
     public int onStartCommand(Intent i,int flags,int startId){
@@ -170,7 +170,7 @@ public class Link extends Service {
                 env.put("shared",backup!=null&&backup.optBoolean("shared"));
                 JSONArray devices=new JSONArray();
                 devices.put(new JSONObject().put("name","Windows").put("online",primary!=null));
-                devices.put(new JSONObject().put("name","VPS · 随身").put("online",backup!=null));
+                devices.put(new JSONObject().put("name","随身服务").put("online",backup!=null));
                 JSONObject center=backup!=null?backup.optJSONObject("kernel"):null;
                 boolean edge=center!=null&&center.optBoolean("edge");
                 devices.put(new JSONObject().put("name",edge?"X3 · 直连":"RDK X3").put("online",edge||s.optBoolean("board")));
@@ -331,7 +331,9 @@ public class Link extends Service {
                 if(lostVoice&&active!=null)active.runOnUiThread(active::stopMic);
             }
             if(!running)return;
-            render();
+            if(prefs.contains("code")&&!prefs.contains("token")){
+                display("{\"type\":\"pair.retry\"}");
+            }else render();
             try{Thread.sleep(delay*1000L);}catch(InterruptedException ignored){}
             delay=Math.min(16,delay*2);
         }
@@ -342,7 +344,7 @@ public class Link extends Service {
         JSONObject first=a.getJSONObject(0);
         if(lastAlert.equals(first.optString("id")))return;
         lastAlert=first.optString("id");
-        getSystemService(NotificationManager.class).notify(5,note("Jarvis · 新提醒","打开应用查看跨端提醒",false));
+        getSystemService(NotificationManager.class).notify(5,note("栖络 · 新提醒","打开应用查看跨端提醒",false));
     }
     synchronized void silence(){
         generation++;sound.getQueue().clear();

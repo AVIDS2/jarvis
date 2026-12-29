@@ -16,7 +16,7 @@
   <intent><action android:name="android.intent.action.SEARCH"/></intent>
  </queries>
  <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
- <application android:extractNativeLibs="true" android:label="Jarvis" android:icon="@drawable/orb" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false">
+ <application android:extractNativeLibs="true" android:label="栖络 Qilo" android:icon="@drawable/orb" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false">
   <activity android:name=".Home" android:launchMode="singleTop" android:exported="true" android:windowSoftInputMode="adjustResize">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
    <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>

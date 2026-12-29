@@ -78,7 +78,7 @@ const requestedModel = savedChoice?.model || (useStreamingProfile ? (process.env
 const provider = savedChoice?.provider || (requestedModel.startsWith("deepseek-") ? "deepseek" : "xiaomi");
 const MODEL_ID = savedChoice?.model || (({ "deepseek-v4-flash": "deepseek-flash", "mimo-v2.5": "mimo-v2.6-flash", "mimo-v2.5-pro": "mimo-v2.6-pro" })[requestedModel] ?? requestedModel);
 const VOICE_RUNTIME_HTTP_BASE = (process.env.MINIMIND_BACKEND_HTTP_BASE || "http://127.0.0.1:8111").replace(/\/$/, "");
-const ASSISTANT_NAME = (process.env.JARVIS_ASSISTANT_NAME || "未命名角色").trim() || "未命名角色";
+const ASSISTANT_NAME = (process.env.JARVIS_ASSISTANT_NAME || "栖络").trim() || "栖络";
 const localEnabled = process.env.JARVIS_MEMORY_DISABLED !== "1" && Boolean(process.env.DEEPSEEK_API_KEY) &&
   (process.env.JARVIS_MEMORY_MODE || (useStreamingProfile && existsSync(resolve(ROOT, "runtime/memory.enabled")) ? "local" : "hosted")) === "local";
 const MEMORY_RECALL_TIMEOUT_MS = Number(process.env.JARVIS_MEMORY_RECALL_TIMEOUT_MS || (localEnabled ? 90 : 120));
@@ -281,7 +281,7 @@ function launchNeteaseLogin() {
   if (process.platform !== "win32") throw new Error("当前仅实现 Windows 终端登录启动");
 
   const command = [
-    `$Host.UI.RawUI.WindowTitle = ${powershellLiteral("Jarvis · 网易云官方登录")}`,
+    `$Host.UI.RawUI.WindowTitle = ${powershellLiteral("栖络 · 网易云官方登录")}`,
     `Set-Location -LiteralPath ${powershellLiteral(NETEASE_ROOT)}`,
     `& ${powershellLiteral(process.execPath)} ${powershellLiteral(NETEASE_CLI)} login`,
   ].join("; ");
