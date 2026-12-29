@@ -283,7 +283,7 @@ class Page(BaseHTTPRequestHandler):
            '<label><input type=checkbox name=mem0> 与电脑长期记忆同步（需开启共享）</label>'
            '<p>最近 24 条电脑记忆同步到服务器和所选模型，手机笔记导入电脑。撤销时移除同步副本。</p>'
            '<label><input type=checkbox name=fleet> 使用跨端插件</label>'
-           '<p>允许读取设备信息、统计文件。共享开启后可查开发板资料库。写入和交付需逐次确认。</p>' if portable else '')+
+           '<p>允许读取设备信息、统计文件。跨端诊断、文件中转与 X3 操作还需开启共享记忆。写入需确认，持续监测可在任务页关闭。</p>' if portable else '')+
           share_session+'</details><button>'+('生成随身码' if portable else '生成远程码')+'</button></form>') if relay_ready else ''
         if not portable:
             cloud+='<section><h2>随身模式</h2><p>尚未连接随身服务。可先用同一 Wi-Fi 直连，或请服务管理员开通随身服务。</p></section>'

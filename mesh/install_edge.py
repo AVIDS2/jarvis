@@ -86,11 +86,20 @@ for name in jarvis-edge jarvis-hub-boot; do
 done
 test -r "$HOME/.jarvis-week1/state/release"
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/config" "$tmp/edge_worker.py" "$tmp/unit" "$tmp/hub" "$tmp/boot"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/x3_accel.py" "$tmp/qilo-x3.socket" "$tmp/qilo-x3@.service" "$tmp/config" "$tmp/fleet.py" "$tmp/edge_worker.py" "$tmp/unit" "$tmp/hub" "$tmp/boot"; rmdir "$tmp"' EXIT
 tar --no-same-owner -xf - -C "$tmp"
 sudo -n install -d -m755 "$d"
 sudo -n touch "$d/.jarvis-edge"
 sudo -n install -m600 "$tmp/config" "$d/config"
+if test -f /opt/ros/humble/setup.bash && test -c /dev/bpu; then
+ for name in qilo-x3.socket qilo-x3@.service; do
+  f=/etc/systemd/system/$name
+  if test -e "$f"; then grep -q '^Description=Qilo ' "$f" || exit 42; fi
+  sudo -n install -m644 "$tmp/$name" "$f"
+ done
+ sudo -n install -m644 "$tmp/x3_accel.py" "$d/x3_accel.py"
+fi
+sudo -n install -m644 "$tmp/fleet.py" "$d/fleet.py"
 sudo -n install -m644 "$tmp/edge_worker.py" "$d/edge_worker.py"
 sudo -n install -m644 "$tmp/boot" "$d/hub-boot.sh"
 sudo -n install -m644 "$tmp/unit" /etc/systemd/system/jarvis-edge.service
@@ -98,6 +107,7 @@ sudo -n install -m644 "$tmp/hub" /etc/systemd/system/jarvis-hub-boot.service
 sudo -n systemctl daemon-reload
 sudo -n systemctl enable jarvis-edge jarvis-hub-boot
 sudo -n systemctl restart jarvis-edge
+if test -f /etc/systemd/system/qilo-x3.socket; then sudo -n systemctl enable --now qilo-x3.socket; fi
 for i in $(seq 1 20);do test ! -s /run/jarvis-edge/epoch || break; sleep 1; done
 test -s /run/jarvis-edge/epoch || exit 43
 sudo -n systemctl start jarvis-hub-boot
@@ -113,6 +123,7 @@ def main():
     if len(config['key'])<48:raise ValueError()
     data=archive({'config':json.dumps(config).encode(),'unit':UNIT.encode(),
                   'boot':BOOT.encode(),'hub':HUB.replace('BOARDUSER',target.split('@')[0]).encode(),
+                  **{name:Path(__file__).with_name(name).read_bytes() for name in ('fleet.py','qilo-x3.socket','qilo-x3@.service','x3_accel.py')},
                   'edge_worker.py':Path(__file__).with_name('edge_worker.py').read_bytes()})
     if os.getenv('JARVIS_BOARD_LOGIN',target)!=target:raise ValueError()
     subprocess.run(DIRECT_SSH+['-o','NumberOfPasswordPrompts=1',target,INSTALL],

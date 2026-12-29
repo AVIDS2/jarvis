@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from standby import Store, digest
-from kernel import compute
+from kernel import compute, CATALOG
+import fleet
 
 
 class Tasks(unittest.TestCase):
@@ -54,7 +55,10 @@ class Tasks(unittest.TestCase):
             self.assertEqual(self.submit('app',v,'phone-qa-'+str(i))['state'],'confirm')
 
     def test_untrusted_pair(self):
-        self.assertEqual(len(self.k.catalog(self.b)),34)
+        self.assertEqual({p['key'] for p in self.k.catalog(self.b)},set(CATALOG))
+        for name in fleet.CATALOG:
+            self.assertNotIn(name,self.k.allowed(self.b))
+            with self.assertRaises(ValueError):self.k.act(self.b,dict(op='toggle',kind=name,enabled=True),'phone')
         for kind in ('pc','workspace','x3','inbox','timer','search','reminders'):
             self.assertNotIn(kind,self.k.allowed(self.b))
             with self.assertRaises(ValueError):

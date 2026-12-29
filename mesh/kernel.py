@@ -1,5 +1,6 @@
 """Single owner (VPS event loop) of per-pair capabilities, plans and receipts."""
 import datetime as dt
+from collections import Counter
 import json
 import math
 import os
@@ -12,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 # name, label, execution sites, short input contract. No client-provided executable code.
 import life
+import fleet
 CATALOG = {
     'app': ('手机应用操作','phone','手机核对后执行。open|应用名，search|应用名|关键词，browse|应用名|首页/发现/收藏/动态/我的/推荐/订阅/书架/历史/视频/音乐/全部/不切换|下翻页数0-3，web|关键词，map|地点，timer|秒数|标题，calendar|标题，draft|待分享文字。应用名用真实名称，栏目只能选一项。草稿不发送。'),
     'routine': ('定时和条件计划','vps',life.FORMAT),
@@ -54,6 +56,34 @@ WRITE={'app','routine','code','autoweek','progresslog','blocker','planlog','clip
 REMOTE=ARCHIVE|{'code','pc','workspace','x3','inbox'}
 ACTIVE=('queued','running','confirm')
 TERMINALS={'pc':'电脑','x3':'X3','phone':'手机','vps':'VPS'}
+CATALOG.update(fleet.CATALOG)
+WRITE.update(fleet.WRITE)
+PRIVATE.update(fleet.CATALOG)
+REMOTE.update(fleet.CATALOG)
+
+def correlate(events,now):
+    """Summarize cross-device overlap without copying private event bodies into reports."""
+    labels={'phone':'手机','desktop':'电脑','edge':'X3','service':'随身服务'}
+    kinds={'notice':'通知','calendar':'日历','file':'文件','build':'构建','window':'窗口',
+           'upload':'上传','task':'任务','button':'按键','motion':'移动','browser':'浏览器','share':'分享'}
+    recent=[e for e in events if now-3600<=e['stamp']<=now and e['origin'] in labels][:60]
+    counts=Counter(e['origin'] for e in recent)
+    lines=['、'.join(labels[k]+f' {n} 条' for k,n in counts.items())] if recent else []
+    words=[life.terms(e['body']) for e in recent]
+    best=None
+    for i,a in enumerate(recent):
+        for n in range(i+1,len(recent)):
+            b=recent[n]
+            if a['origin']==b['origin'] or abs(a['stamp']-b['stamp'])>600:continue
+            shared=len(words[i]&words[n])
+            if shared<2:continue
+            overlap=shared/max(1,len(words[i]|words[n]))
+            if overlap>=.25 and (not best or overlap>best[0]):best=(overlap,a,b)
+    if best:
+        pair='与'.join(labels[e['origin']]+kinds.get(e['source'],'事件') for e in best[1:])
+        lines.append(pair+'相隔不超过 10 分钟且关键词重合，可能涉及同一件事，可在工作台核对')
+    return '近一小时'+'。'.join(lines) if lines else ''
+
 def local_time():
     return dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
 
@@ -116,6 +146,10 @@ class Kernel:
           k TEXT PRIMARY KEY REFERENCES phones ON DELETE CASCADE,fleet INTEGER,disabled TEXT);
         CREATE TABLE IF NOT EXISTS routines(
           k TEXT PRIMARY KEY REFERENCES phones ON DELETE CASCADE, due INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS watches(
+          k TEXT REFERENCES phones ON DELETE CASCADE,arg TEXT,due INTEGER,failed INTEGER,last INTEGER,PRIMARY KEY(k,arg));
+        CREATE TABLE IF NOT EXISTS operations(
+          k TEXT REFERENCES phones ON DELETE CASCADE,stamp INTEGER,action TEXT);
         CREATE TABLE IF NOT EXISTS jobs(
           k TEXT REFERENCES phones ON DELETE CASCADE,id TEXT,nonce TEXT,payload TEXT,
           PRIMARY KEY(k,id),UNIQUE(k,nonce));
@@ -147,7 +181,19 @@ class Kernel:
         return [json.loads(r[0]) for r in self.db.execute(
             'SELECT payload FROM jobs WHERE k=? ORDER BY rowid DESC LIMIT 32',(k,))]
 
+    def log(self,k,j):
+        if j['kind'] not in fleet.CATALOG or j['kind']=='audit':return
+        action=' · '.join([j['origin'],j['name'],j['arg'] if j['kind']=='service' else '/'.join(s['site'] for s in j['steps']),j['state'],j['id'][:8]])
+        self.db.execute('INSERT INTO operations VALUES(?,?,?)',(k,int(time.time()),action))
+        self.db.execute('DELETE FROM operations WHERE k=? AND rowid NOT IN (SELECT rowid FROM operations WHERE k=? ORDER BY rowid DESC LIMIT 120)',(k,k))
+
     def save(self,k,job):
+        if job['state'] in fleet.FINAL:
+            job.pop('blob',None)
+            job.pop('prior',None)
+        if job.get('logged')!=job['state']:
+            self.log(k,job)
+            job['logged']=job['state']
         self.db.execute('UPDATE jobs SET payload=? WHERE k=? AND id=?',
                         (json.dumps(job,ensure_ascii=False),k,job['id']))
 
@@ -160,7 +206,8 @@ class Kernel:
         now=time.time()
         edge=self.connected() and bool(REMOTE.intersection(self.allowed(k)))
         schedule=self.db.execute('SELECT due FROM routines WHERE k=?',(k,)).fetchone()
-        return dict(nextWeekly=schedule[0] if schedule else None,edge=edge,plugins=self.catalog(k),jobs=[self.view(j) for j in sorted(self.jobs(k),key=lambda j:j['state'] not in ACTIVE)[:16]],
+        watches=[row[0] for row in self.db.execute('SELECT arg FROM watches WHERE k=?',(k,))]
+        return dict(watches=watches,nextWeekly=schedule[0] if schedule else None,edge=edge,plugins=self.catalog(k),jobs=[self.view(j) for j in sorted(self.jobs(k),key=lambda j:j['state'] not in ACTIVE)[:16]],
                     online=['vps']+[s for s in ('pc','phone','x3') if (edge if s=='x3' and self.edge_seen else now-self.online.get((k,s),0)<(14 if s=='pc' else 35))])
 
     def submit(self,k,m,origin):
@@ -192,12 +239,30 @@ class Kernel:
             mins,body=arg.split(maxsplit=1)
             if not mins.isdecimal() or not 1<=int(mins)<=525600 or not body.strip():raise ValueError()
         selected=[v for v in sites.split() if kind!='health' or v in allowed]
+        if kind in fleet.CATALOG:selected=fleet.plan(kind,arg,allowed)
         if not selected:raise ValueError()
         job=dict(id=secrets.token_hex(10),kind=kind,name=name,arg=arg,created=now,origin=origin,
                  state='confirm' if kind in WRITE else 'queued',result='',steps=[])
+        if kind=='release':
+            prev=next((v for v in jobs if v['kind']=='code' and v['state']=='done' and v['id']==arg.split('|')[1]),None)
+            if not prev:raise ValueError()
+            commit=prev['result'].split(' · ')[1:2]
+            if not commit or not re.fullmatch('[a-f0-9]{4,64}',commit[0]):raise ValueError()
+            job['commit']=commit[0]
+        if kind in ('fusion','dispatch'):
+            job['prior']={}
+            for v in jobs:
+                if v['kind'] in ('fusion','dispatch') and v['state'] in ('partial','done') and now-v['created']<86400:
+                    for step in v['steps']:
+                        if step.get('metrics'):job['prior'].setdefault(step['site'],step['metrics'])
+            if 'context' in allowed and self.store.life.prefs(k)['model']:
+                job['context']=correlate(self.store.life.events(k,now),now)
         for site in selected:
             s=dict(site=site,state='queued',text='',attempt=0)
-            if site=='vps' and kind not in WRITE:
+            if kind=='audit':
+                rows=self.db.execute("SELECT strftime('%m-%d %H:%M',stamp,'unixepoch','+8 hours'),action FROM operations WHERE k=? ORDER BY rowid DESC LIMIT 12",(k,))
+                s.update(state='done',attempt=1,text='\n'.join(' '.join(row) for row in rows) or '暂无操作')
+            elif site=='vps' and kind not in WRITE and kind not in fleet.CATALOG:
                 notes=self.store.state(k)['notes'] if kind in ('briefing','search','reminders') else []
                 if kind=='context':
                     if not self.store.life.prefs(k)['model']:raise ValueError('先在工作台允许模型检索情境')
@@ -212,6 +277,8 @@ class Kernel:
                 s.update(state='done',attempt=1,text=reply)
             job['steps'].append(s)
         self.finish(job)
+        self.log(k,job)
+        job['logged']=job['state']
         if self.wake and 'x3' in selected:self.wake()
         self.db.execute('INSERT INTO jobs VALUES(?,?,?,?)',(k,job['id'],nonce,json.dumps(job,ensure_ascii=False)))
         for old in [j for j in jobs if j['state'] not in ACTIVE][15:]:
@@ -219,10 +286,17 @@ class Kernel:
         return job
 
     def finish(self,j):
+        if j['kind'] in ('release','transfer') and j['steps'][0]['state']=='failed':
+            j['steps'][1].update(state='failed',text='来源失败，取消交付')
         if j['state']!='confirm' and all(s['state'] in ('done','failed') for s in j['steps']):
             good=[s for s in j['steps'] if s['state']=='done']
             j['state']='done' if len(good)==len(j['steps']) else 'partial' if good else 'failed'
             j['result']='；'.join((TERMINALS[s['site']]+' · ' if len(j['steps'])>1 else '')+s['text'] for s in j['steps'])
+
+            if j['kind'] in ('fusion','dispatch'):
+                j['result']=fleet.summary(j)
+                if j['kind']=='dispatch':j['result']+='\n'+j['steps'][-1]['text']
+            if j['kind'] in ('transfer','release') and len(good)!=2:j['state']='failed'
 
     @staticmethod
     def next_week(arg):
@@ -236,7 +310,17 @@ class Kernel:
 
     def schedule(self,k):
         now=int(time.time())
-        row=self.db.execute('SELECT due FROM routines WHERE k=? AND due<=?',(k,now)).fetchone()
+        for arg,failed,last in self.db.execute('SELECT arg,failed,last FROM watches WHERE k=? AND due<=?',(k,now)).fetchall():
+            if not {'service',arg.split('|')[0]}<=self.allowed(k):
+                self.db.execute('DELETE FROM watches WHERE k=? AND arg=?',(k,arg))
+                continue
+            if any(j['arg']==arg and j['state'] in ACTIVE for j in self.jobs(k)):continue
+            try:j=self.submit(k,dict(kind='service',arg=arg,nonce=secrets.token_hex(20)),'routine')
+            except ValueError:continue
+            j.update(state='queued',watch=dict(failed=failed,last=last),name='授权服务巡检')
+            self.save(k,j)
+            self.db.execute('UPDATE watches SET due=? WHERE k=? AND arg=?',(now+60,k,arg))
+        row=self.db.execute('SELECT due FROM routines WHERE k=? AND due<=?' ,(k,now)).fetchone()
         if not row:return
         if not {'autoweek','handoff'}<=self.allowed(k):
             self.db.execute('DELETE FROM routines WHERE k=?',(k,))
@@ -258,15 +342,22 @@ class Kernel:
                 if j['state'] not in ACTIVE:continue
                 prior=[s['state'] for s in j['steps']]
                 age=time.time()-j['created']
+                if j.get('context') and ('context' not in self.allowed(k) or not self.store.life.prefs(k)['model']):
+                    j.pop('context')
+                    self.save(k,j)
                 if j['state']=='confirm':
                     if age>600:self.cancel(j,'确认已过期')
                 else:
                     for s in j['steps']:
                         if s['state'] not in ACTIVE:continue
-                        if age>(86400 if j['kind'] in ('handoff','inbox','code') else 300) or (j['kind']=='health' and age>28):
+                        sample=j['kind']=='fusion' or j['kind']=='dispatch' and s is not j['steps'][-1]
+                        if age>(86400 if j['kind'] in ('handoff','inbox','code','dispatch','transfer') else 300) or (j['kind']=='health' and age>28) or (sample and age>20):
                             s.update(state='failed',text='终端未及时响应')
                         elif s['state']=='running' and time.time()>s['until']:
-                            if j['kind']=='app':s.update(state='failed',text='未收到应用回执，请先核对手机，不自动重试')
+                            if j['kind']=='transfer' and s['site']=='x3' and s.get('retries',0)<3:
+                                s.update(state='queued',retries=s.get('retries',0)+1,text='连接中断，重发当前分块')
+                            elif j['kind'] in fleet.WRITE:s.update(state='failed',text='回执超时，请先核对目标设备，未自动重试')
+                            elif j['kind']=='app':s.update(state='failed',text='未收到应用回执，请先核对手机，不自动重试')
                             elif s['attempt']>=3:s.update(state='failed',text='超时，请重试')
                             else:s.update(state='queued')
                     self.finish(j)
@@ -295,6 +386,8 @@ class Kernel:
                 if m['enabled']:disabled.discard(key)
                 else:
                     disabled.add(key)
+                    if key in ('service','vps','x3'):
+                        self.db.execute('DELETE FROM watches WHERE k=? AND (?=\'service\' OR arg LIKE ?)',(k,key,key+'|%'))
                     if key in ('proactive','context'):
                         self.db.execute("INSERT INTO history_generation VALUES(?,1) ON CONFLICT(k) DO UPDATE SET rev=rev+1",(k,))
                         self.db.execute('DELETE FROM turns WHERE k=?',(k,))
@@ -311,7 +404,9 @@ class Kernel:
                                 self.cancel(old,'自动交付已关闭')
                                 self.save(k,old)
                     for j in self.jobs(k):
-                        if j['state'] in ACTIVE and (j['kind']==key or (j['kind']=='health' and any(s['site']==key for s in j['steps']))):
+                        depends=j['kind'] in fleet.CATALOG and (any(s['site']==key for s in j['steps']) or
+                            key=='library' and j['kind']=='transfer' and 'library' in j['arg'].split('|')[:2] or key=='code' and j['kind']=='release')
+                        if j['state'] in ACTIVE and (depends or j['kind']==key or (j['kind']=='health' and any(s['site']==key for s in j['steps']))):
                             self.cancel(j,'插件已停用')
                             self.save(k,j)
                 self.db.execute('UPDATE controls SET disabled=? WHERE k=?',(json.dumps(sorted(disabled)),k))
@@ -335,8 +430,17 @@ class Kernel:
                 self.db.execute('INSERT OR REPLACE INTO routines VALUES(?,?)',(k,due))
                 j.update(state='done',result='已启用每周交付，关闭自动周报插件即可取消')
                 j['steps'][0].update(state='done',text=j['result'],attempt=1)
-            elif op=='approve' and j['state']=='confirm' and j['kind'] in ARCHIVE|{'inbox','code'} and j['kind'] in self.allowed(k):
+            elif op=='approve' and j['state']=='confirm' and j['kind'] in ARCHIVE|fleet.WRITE|{'inbox','code'} and j['kind'] in self.allowed(k):
                 j.update(state='queued',created=int(time.time()))
+                if j['kind']=='service' and '|unwatch|' in j['arg']:
+                    arg=j['arg'].replace('|unwatch|','|watch|')
+                    self.db.execute('DELETE FROM watches WHERE k=? AND arg=?',(k,arg))
+                    for old in self.jobs(k):
+                        if old['state'] in ACTIVE and old['arg']==arg:
+                            self.cancel(old,'巡检已停止')
+                            self.save(k,old)
+                    j.update(state='done',result='巡检已停止')
+                    j['steps'][0].update(state='done',text=j['result'])
                 if self.wake:self.wake()
             elif op=='approve' and j['state']=='confirm' and j['kind'] in self.allowed(k):
                 minutes,text=0,j['arg']
@@ -354,7 +458,7 @@ class Kernel:
 
     def work(self,k,worker,receipt=None):
         self.store.grant(k)
-        if worker not in ('pc','phone','x3'):raise ValueError()
+        if worker not in ('pc','phone','x3','vps'):raise ValueError()
         if worker in ('pc','x3') and not self.db.execute('SELECT 1 FROM controls WHERE k=? AND fleet=1',(k,)).fetchone():raise ValueError()
         self.online[k,worker]=time.time()
         self.tick(k)
@@ -362,17 +466,34 @@ class Kernel:
         with self.db:
             for j in reversed(self.jobs(k)):
                 if j['state'] not in ('queued','running'):continue
+                managed=j['kind'] in fleet.CATALOG
+                if managed and j['kind'] not in self.allowed(k):continue
                 for s in j['steps']:
                     if s['site'] not in sites:continue
+                    if managed and (worker!=s['site'] or not fleet.ready(j,s)):continue
                     if j['kind'] in ARCHIVE and worker!=s['site']:continue
                     if j['kind']=='handoff' and worker=='pc' and j['steps'][0]['state']!='done':continue
                     if receipt and s['state']=='running' and receipt.get('ticket')==s['ticket']:
                         text=receipt['text']
-                        limit=1600 if worker=='x3' or j['kind']=='code' else 180
+                        limit=1600 if managed or worker=='x3' or j['kind']=='code' else 180
                         if not isinstance(text,str) or not text.replace('\n',' ').isprintable() or not 0<len(text)<=limit:raise ValueError()
-                        if worker!='x3' and '\n' in text:raise ValueError()
+                        if not managed and worker!='x3' and '\n' in text:raise ValueError()
                         ok=receipt.get('ok') is True
                         s.update(text=text,state='done' if ok else 'failed')
+                        if managed and ok:
+                            s.pop('retries',None)
+                            try:fleet.accept(j,s,receipt)
+                            except (TypeError,KeyError,ValueError):
+                                s.update(state='failed',text='回执不完整或文件校验失败')
+                            if j['kind']=='service' and j['arg'].endswith('|monitor') and not j.get('watch'):
+                                key=worker+'|start|monitor'
+                                self.db.execute('DELETE FROM watches WHERE k=? AND arg=?',(k,key))
+                                if '|stop|' not in j['arg']:
+                                    self.db.execute('INSERT INTO watches VALUES(?,?,?,?,?)',(k,key,int(time.time())+60,0,0))
+                            if j['kind']=='service' and '|watch|' in j['arg']:
+                                last=int(time.time()) if receipt.get('recovered') else j.get('watch',{}).get('last',0)
+                                self.db.execute('INSERT OR REPLACE INTO watches VALUES(?,?,?,?,?)',
+                                    (k,j['arg'],int(time.time())+60,int(receipt.get('failed') is True),last))
                         if j['kind']=='handoff' and worker=='x3':
                             if ok:j.update(state='queued')
                             else:j['steps'][1].update(state='failed',text='没有取得周报')
@@ -384,14 +505,18 @@ class Kernel:
                         if ok:self.online[k,s['site']]=time.time()
                         self.finish(j)
                         self.save(k,j)
-                        if j['state'] in ('done','failed','partial') and j['kind'] in ('code','inbox','handoff'):
+                        if self.wake and managed and j['state'] in ACTIVE:self.wake()
+                        notify=j['kind'] in ('code','inbox','handoff','fusion','dispatch','release','rollback','transfer') or (
+                            j['kind']=='service' and (not ok or receipt.get('alert') or receipt.get('failed') or receipt.get('recovered')))
+                        if j['state'] in ('done','failed','partial') and notify:
                             self.store.library.notify(k,'result',j['id'],j['name']+' · '+('已完成' if j['state']=='done' else '需要检查')+' · '+j['result'][:120])
                         return
                     if not receipt and s['state']=='queued':
-                        s.update(ticket=secrets.token_hex(16),until=time.time()+(360 if j['kind']=='code' else 18),attempt=s['attempt']+1,state='running')
+                        s.update(ticket=secrets.token_hex(16),until=time.time()+(360 if j['kind']=='code' else 42 if managed and worker=='x3' else 18),attempt=s['attempt']+1,state='running')
                         j['state']='running'
                         self.save(k,j)
                         task=dict(ticket=s['ticket'],site=s['site'],kind=j['kind'])
+                        if managed:return fleet.packet(j,s,task,k)
                         if j['kind'] in ('app','code'):task.update(id=j['id'],arg=j['arg'])
                         if worker=='x3':task.update(id=j['id'],arg=j['arg'],stamp=j['created'])
                         if worker=='pc' and j['kind']=='handoff':

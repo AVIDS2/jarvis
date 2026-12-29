@@ -1,0 +1,28 @@
+[Unit]
+Description=Qilo isolated X3 worker
+
+[Service]
+StandardInput=socket
+StandardOutput=journal
+DynamicUser=yes
+User=qilo-accel
+SupplementaryGroups=misc
+DevicePolicy=closed
+DeviceAllow=/dev/bpu rw
+DeviceAllow=/dev/bpu_core0 rw
+DeviceAllow=/dev/bpu_core1 rw
+DeviceAllow=/dev/ion rw
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RuntimeMaxSec=8
+TasksMax=32
+Nice=15
+MemoryMax=192M
+CPUQuota=60%
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 HOME=/tmp ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=191
+ExecStart=/bin/bash -c 'source /opt/ros/humble/setup.bash && exec /usr/bin/python3 -Bs /opt/jarvis-edge/x3_accel.py'

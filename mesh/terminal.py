@@ -12,6 +12,7 @@ import continuity
 import hashlib
 import threading
 import code_agent
+import fleet
 from launch import STATE, DIRECT_SSH, direct
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -119,6 +120,12 @@ def poll(d):
     task=continuity.manage('work',k)['task']
     if not task:return False
     if not d.get('fleet'):return False
+    if task['kind'] in fleet.CATALOG:
+        if task.get('scope')!=fleet.sha(('vault:'+k).encode()):raise ValueError()
+        if task['kind']=='release':task['owner']=k
+        receipt=fleet.execute(task,Path.home()/'Documents'/'Qilo Exchange','pc')
+        continuity.manage('work',k,receipt=receipt)
+        return True
     if task['kind']=='code':
         if coding.acquire(blocking=False):
             threading.Thread(target=run_code,args=(k,task),daemon=True).start()

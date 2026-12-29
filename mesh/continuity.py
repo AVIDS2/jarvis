@@ -65,7 +65,7 @@ fi
 if test -e "$unit"; then grep -qx 'Description=Jarvis continuity gateway' "$unit" || exit 22; fi
 cd "$d"
 temp=$(mktemp -d)
-trap 'rm -f "$temp/life.py" "$temp/library_store.py" "$temp/pypdf.whl" "$temp/edge" "$temp/admin" "$temp/provider" "$temp/standby.py" "$temp/kernel.py" "$temp/unit" "$temp/model-hub.mjs" "$temp/portable-tools.mjs"; rmdir "$temp"' EXIT
+trap 'rm -f "$temp/life.py" "$temp/fleet.py" "$temp/library_store.py" "$temp/pypdf.whl" "$temp/edge" "$temp/admin" "$temp/provider" "$temp/standby.py" "$temp/kernel.py" "$temp/unit" "$temp/model-hub.mjs" "$temp/portable-tools.mjs"; rmdir "$temp"' EXIT
 tar --no-same-owner -xf - -C "$temp"
 if test -e admin; then cmp -s admin "$temp/admin" || exit 23; fi
 if ! test -x sdk/bin/node; then
@@ -90,6 +90,7 @@ if test -e edge; then cmp -s edge "$temp/edge" || exit 24; fi
 install -m 600 "$temp/edge" edge
 install -m 600 "$temp/admin" admin
 install -m 600 "$temp/provider" provider
+install -m 644 "$temp/fleet.py" fleet.py
 install -m 644 "$temp/kernel.py" kernel.py
 install -m 644 "$temp/life.py" life.py
 install -m 644 "$temp/library_store.py" library_store.py
@@ -117,7 +118,8 @@ openssl x509 -in server.pem -outform PEM
     if hashlib.sha256(wheel.read_bytes()).hexdigest()!='50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7':
         raise RuntimeError('Unexpected PDF dependency')
     files={'life.py':Path(__file__).with_name('life.py').read_bytes(),'library_store.py':Path(__file__).with_name('library_store.py').read_bytes(),
-           'pypdf.whl':wheel.read_bytes(),'kernel.py':Path(__file__).with_name('kernel.py').read_bytes(),
+           'pypdf.whl':wheel.read_bytes(),'fleet.py':Path(__file__).with_name('fleet.py').read_bytes(),
+           'kernel.py':Path(__file__).with_name('kernel.py').read_bytes(),
            'portable-tools.mjs':(Path(__file__).resolve().parents[1]/'agent-bridge/portable-tools.mjs').read_bytes(),
            'model-hub.mjs':(Path(__file__).resolve().parents[1]/'agent-bridge/model-hub.mjs').read_bytes(),
            'edge':EDGE.read_bytes(),'admin':ADMIN.read_bytes(),'provider':provider.encode(),'unit':UNIT.encode(),

@@ -11,6 +11,9 @@ import socket
 import sqlite3
 import ssl
 import time
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import fleet
 
 ZONE=dt.timezone(dt.timedelta(hours=8))
 LABEL={'progresslog':'进展','blocker':'阻碍','planlog':'计划','clip':'资料','expense':'支出'}
@@ -122,7 +125,7 @@ def connect(config):
     ctx.check_hostname=False
     ctx.verify_mode=ssl.CERT_NONE
     ctx.minimum_version=ssl.TLSVersion.TLSv1_2
-    with socket.create_connection((address,28445),timeout=12) as raw:
+    with socket.create_connection((address,28445),timeout=42) as raw:
         tls=ctx.wrap_socket(raw)
         if not secrets.compare_digest(hashlib.sha256(tls.getpeercert(True)).hexdigest(),config['pin']):
             tls.close()
@@ -183,7 +186,8 @@ def run():
                     if task:
                         if task['scope'] not in keep:raise ValueError()
                         try:
-                            reply=dict(ticket=task['ticket'],text=vault.execute(task),ok=True)
+                            if task['kind'] in fleet.CATALOG:reply=fleet.execute(task,Path('exchange'),'x3')
+                            else:reply=dict(ticket=task['ticket'],text=vault.execute(task),ok=True)
                         except (ValueError,KeyError,OverflowError,sqlite3.Error,OSError):
                             reply=dict(ticket=task['ticket'],text='请检查输入格式、记录编号或资料库容量',ok=False)
                     if msg.get('sense'):

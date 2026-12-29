@@ -1,0 +1,16 @@
+[Unit]
+Description=Qilo X3 local inference socket
+Requires=jarvis-edge.service
+After=jarvis-edge.service
+PartOf=jarvis-edge.service
+
+[Socket]
+ListenStream=/run/qilo-x3.sock
+ExecStartPost=/bin/chown --reference=/run/jarvis-edge /run/qilo-x3.sock
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=multi-user.target
