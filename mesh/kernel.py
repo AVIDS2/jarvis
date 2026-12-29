@@ -154,9 +154,13 @@ class Kernel:
           k TEXT REFERENCES phones ON DELETE CASCADE,id TEXT,nonce TEXT,payload TEXT,
           PRIMARY KEY(k,id),UNIQUE(k,nonce));
         """)
+        if 'restarts' not in {row[1] for row in self.db.execute('PRAGMA table_info(watches)')}:
+            self.db.execute('ALTER TABLE watches ADD COLUMN restarts INTEGER DEFAULT 0')
         self.online={}
         self.edge_seen=0
         self.wake=None
+        self.compact_edge=False
+        self.compact_pc=set()
 
     def configure(self,k,fleet):
         self.db.execute('INSERT OR IGNORE INTO controls VALUES(?,?,?)',(k,int(fleet is True),'["phone"]'))
@@ -279,7 +283,7 @@ class Kernel:
         self.finish(job)
         self.log(k,job)
         job['logged']=job['state']
-        if self.wake and 'x3' in selected:self.wake()
+        if self.wake and ('x3' in selected or 'vps' in selected):self.wake()
         self.db.execute('INSERT INTO jobs VALUES(?,?,?,?)',(k,job['id'],nonce,json.dumps(job,ensure_ascii=False)))
         for old in [j for j in jobs if j['state'] not in ACTIVE][15:]:
             self.db.execute('DELETE FROM jobs WHERE k=? AND id=?',(k,old['id']))
@@ -310,14 +314,14 @@ class Kernel:
 
     def schedule(self,k):
         now=int(time.time())
-        for arg,failed,last in self.db.execute('SELECT arg,failed,last FROM watches WHERE k=? AND due<=?',(k,now)).fetchall():
+        for arg,failed,last,restarts in self.db.execute('SELECT arg,failed,last,restarts FROM watches WHERE k=? AND due<=?',(k,now)).fetchall():
             if not {'service',arg.split('|')[0]}<=self.allowed(k):
                 self.db.execute('DELETE FROM watches WHERE k=? AND arg=?',(k,arg))
                 continue
             if any(j['arg']==arg and j['state'] in ACTIVE for j in self.jobs(k)):continue
             try:j=self.submit(k,dict(kind='service',arg=arg,nonce=secrets.token_hex(20)),'routine')
             except ValueError:continue
-            j.update(state='queued',watch=dict(failed=failed,last=last),name='授权服务巡检')
+            j.update(state='queued',watch=dict(failed=failed,last=last,restarts=restarts),name='授权服务巡检')
             self.save(k,j)
             self.db.execute('UPDATE watches SET due=? WHERE k=? AND arg=?',(now+60,k,arg))
         row=self.db.execute('SELECT due FROM routines WHERE k=? AND due<=?' ,(k,now)).fetchone()
@@ -354,7 +358,7 @@ class Kernel:
                         if age>(86400 if j['kind'] in ('handoff','inbox','code','dispatch','transfer') else 300) or (j['kind']=='health' and age>28) or (sample and age>20):
                             s.update(state='failed',text='终端未及时响应')
                         elif s['state']=='running' and time.time()>s['until']:
-                            if j['kind']=='transfer' and s['site']=='x3' and s.get('retries',0)<3:
+                            if j['kind']=='transfer' and s['site'] in ('pc','x3') and s.get('retries',0)<3:
                                 s.update(state='queued',retries=s.get('retries',0)+1,text='连接中断，重发当前分块')
                             elif j['kind'] in fleet.WRITE:s.update(state='failed',text='回执超时，请先核对目标设备，未自动重试')
                             elif j['kind']=='app':s.update(state='failed',text='未收到应用回执，请先核对手机，不自动重试')
@@ -453,6 +457,19 @@ class Kernel:
             self.save(k,j)
             return j
 
+    def disconnected(self,k,task):
+        # Requeue only the exact, replay-safe file block owned by this socket.
+        if not task or task['kind']!='transfer':return
+        with self.db:
+            for j in self.jobs(k):
+                if j['id']!=task['id'] or j['state']!='running':continue
+                for s in j['steps']:
+                    if s['state']!='running' or s.get('ticket')!=task['ticket']:continue
+                    s['until']=0
+                    self.save(k,j)
+                    if self.wake:self.wake()
+                    return
+
     def connected(self):
         return bool(self.edge_seen and time.monotonic()-self.edge_seen<16)
 
@@ -464,7 +481,8 @@ class Kernel:
         self.tick(k)
         sites=('pc','x3') if worker=='pc' and not self.edge_seen else (worker,)
         with self.db:
-            for j in reversed(self.jobs(k)):
+            # A large transfer must yield between blocks to interactive checks and commands.
+            for j in sorted(reversed(self.jobs(k)),key=lambda job:job['kind']=='transfer'):
                 if j['state'] not in ('queued','running'):continue
                 managed=j['kind'] in fleet.CATALOG
                 if managed and j['kind'] not in self.allowed(k):continue
@@ -481,7 +499,10 @@ class Kernel:
                         ok=receipt.get('ok') is True
                         s.update(text=text,state='done' if ok else 'failed')
                         if managed and ok:
-                            s.pop('retries',None)
+                            if j['kind']=='transfer':
+                                if s.get('retries'):j['slow']=2
+                                elif j.get('slow') and s is j['steps'][-1]:j['slow']-=1
+                                s.pop('retries',None)
                             try:fleet.accept(j,s,receipt)
                             except (TypeError,KeyError,ValueError):
                                 s.update(state='failed',text='回执不完整或文件校验失败')
@@ -489,11 +510,11 @@ class Kernel:
                                 key=worker+'|start|monitor'
                                 self.db.execute('DELETE FROM watches WHERE k=? AND arg=?',(k,key))
                                 if '|stop|' not in j['arg']:
-                                    self.db.execute('INSERT INTO watches VALUES(?,?,?,?,?)',(k,key,int(time.time())+60,0,0))
+                                    self.db.execute('INSERT INTO watches(k,arg,due,failed,last) VALUES(?,?,?,?,?)',(k,key,int(time.time())+60,0,0))
                             if j['kind']=='service' and '|watch|' in j['arg']:
                                 last=int(time.time()) if receipt.get('recovered') else j.get('watch',{}).get('last',0)
-                                self.db.execute('INSERT OR REPLACE INTO watches VALUES(?,?,?,?,?)',
-                                    (k,j['arg'],int(time.time())+60,int(receipt.get('failed') is True),last))
+                                self.db.execute('INSERT OR REPLACE INTO watches(k,arg,due,failed,last,restarts) VALUES(?,?,?,?,?,?)',
+                                    (k,j['arg'],int(time.time())+60,int(receipt.get('failed') is True),last,int(receipt.get('restarts',0))))
                         if j['kind']=='handoff' and worker=='x3':
                             if ok:j.update(state='queued')
                             else:j['steps'][1].update(state='failed',text='没有取得周报')
@@ -507,7 +528,7 @@ class Kernel:
                         self.save(k,j)
                         if self.wake and managed and j['state'] in ACTIVE:self.wake()
                         notify=j['kind'] in ('code','inbox','handoff','fusion','dispatch','release','rollback','transfer') or (
-                            j['kind']=='service' and (not ok or receipt.get('alert') or receipt.get('failed') or receipt.get('recovered')))
+                            j['kind']=='service' and (not ok or receipt.get('alert') or receipt.get('failed') or receipt.get('recovered') or receipt.get('native')))
                         if j['state'] in ('done','failed','partial') and notify:
                             self.store.library.notify(k,'result',j['id'],j['name']+' · '+('已完成' if j['state']=='done' else '需要检查')+' · '+j['result'][:120])
                         return
@@ -516,7 +537,14 @@ class Kernel:
                         j['state']='running'
                         self.save(k,j)
                         task=dict(ticket=s['ticket'],site=s['site'],kind=j['kind'])
-                        if managed:return fleet.packet(j,s,task,k)
+                        if managed:
+                            task=fleet.packet(j,s,task,k)
+                            if j['kind']=='transfer' and task['index']==0:
+                                endpoints={p['site'] for p in j['steps']}
+                                if ('pc' not in endpoints or k in self.compact_pc) and ('x3' not in endpoints or self.compact_edge):
+                                    if not j.get('slow') and not s.get('retries'):
+                                        task['budget']=2*fleet.BLOCK if 'x3' in endpoints and not j.get('offset') else fleet.WIRE
+                            return task
                         if j['kind'] in ('app','code'):task.update(id=j['id'],arg=j['arg'])
                         if worker=='x3':task.update(id=j['id'],arg=j['arg'],stamp=j['created'])
                         if worker=='pc' and j['kind']=='handoff':

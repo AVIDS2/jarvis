@@ -13,13 +13,14 @@ import socket
 import subprocess
 import time
 import zipfile
+import zlib
 
 CATALOG={
     'diagnose':('Linux 诊断','x3 vps','目标|项目，如 x3|ros。目标 x3 或 vps，项目 overview、disk、process、network、services、logs、ros、bpu、files、releases'),
     'fusion':('联合分析设备与近期事件','vps pc x3 phone',''),
     'dispatch':('联合诊断并送报告到电脑','vps x3 pc phone',''),
     'transfer':('跨端传文件','vps pc x3','来源|目标|文件名，来源和目标可选 pc、x3、vps、library（手机随身文件库），只在专属交换目录内传输'),
-    'service':('管理已授权服务','vps x3','目标|操作|别名，例如 x3|restart|demo。操作 start、stop、restart、watch、unwatch。monitor 为资源监测（每分钟），其他须本机预授权'),
+    'service':('管理已授权服务','vps x3','目标|操作|别名，例如 x3|restart|metrics。操作 start、stop、restart、watch、unwatch。metrics 是系统资源采样服务，accelerator 是 X3 图片分类与 ROS 自检入口，monitor 是每分钟巡检。其他别名须先查 services'),
     'release':('发布已验证分支到设备','pc x3 vps','目标|编程任务的20位编号。目标 x3 或 vps；需原编程任务已通过。在目标机创建版本快照，不运行模型生成的程序'),
     'rollback':('回退上次发布','x3 vps','x3 或 vps。仅切换栖络专属项目快照'),
     'inference':('X3 图片分类','x3','交换区内的 JPG 或 PNG 文件名，如 sample.jpg，确认后用板载 MobileNet 分类'),
@@ -27,6 +28,9 @@ CATALOG={
 }
 WRITE={'inference','service','dispatch','rollback','release','transfer'}
 BLOCK=8192
+# Wire cap leaves space for base64, task headers and sensing events on the 64 KiB link.
+WIRE=32768
+EXPANDED=262144
 LIMIT=8*1024*1024
 FINAL={'done','failed','cancelled','partial'}
 SAFE_EXT={'.txt','.log','.csv','.md','.json','.pdf','.docx','.pptx','.xlsx','.zip','.webp','.png','.jpeg','.jpg','.mp4','.mp3','.wav'}
@@ -119,13 +123,33 @@ def policy(site):
     if path.is_symlink() or path.stat().st_uid!=0 or path.stat().st_mode&0o022:raise ValueError()
     obj=json.loads(text(path))
     return {key:name for key,name in obj.items() if re.fullmatch(r'[a-z][a-z0-9-]{0,30}',key)
-            and isinstance(name,str) and re.fullmatch(r'qilo-(?:app|ros|inference)-[a-z0-9-]{1,36}\.service',name)}
+            and isinstance(name,str) and ((site=='x3' and name=='qilo-x3.socket') or re.fullmatch(r'qilo-(?:app|ros|inference)-[a-z0-9-]{1,36}\.service',name))}
+
+OPS=Path('/run/qilo-ops.sock')
+
+def control(verb,unit):
+    try:
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
+            client.settimeout(8)
+            client.connect(str(OPS))
+            client.sendall(json.dumps(dict(unit=unit,verb=verb)).encode()+b'\n')
+            result=json.loads(client.makefile('rb').readline(4096))
+        if result.get('ok'):return result['data']
+    except (OSError,ValueError):pass
+    raise ValueError('系统服务未授权或操作未完成，请先查询状态')
 
 def state(unit):
+    if OPS.is_socket():return control('state',unit)['ActiveState']
     return fixed(['systemctl','show','--property=ActiveState','--value',unit]) or 'unknown'
 
 def operate(unit,verb):
-    if verb not in ('start','stop','restart'):raise ValueError()
+    if verb not in ('start','stop','restart','recover'):raise ValueError()
+    if OPS.is_socket():
+        row=control(verb,unit)
+        return unit+' · '+row['ActiveState']+' · 实例 '+(row.get('InvocationID') or '无')[:8]
+    if verb=='recover':
+        if state(unit)!='failed':raise ValueError('服务状态已变化，不重启')
+        verb='restart'
     fixed(['systemctl','--no-ask-password',verb,unit])
     after=state(unit)
     if after!=('inactive' if verb=='stop' else 'active'):raise ValueError('服务未达到目标状态')
@@ -144,7 +168,15 @@ def accelerator(data):
     return msg['text']
 
 def inspect(site,kind,root):
-    if kind=='overview':return describe(measure(root))
+    if kind=='overview':
+        info=describe(measure(root))
+        try:
+            latest=json.loads(text('/run/qilo-metrics/health.json'))
+            if 0<=time.monotonic()-latest['stamp']<15:
+                series=latest['samples']
+                info+=f" · 最近 {len(series)*5} 秒最低可用内存 {min(v['mem_mb'] for v in series)} MiB"
+        except (ValueError,KeyError,TypeError):pass
+        return info
     if kind=='disk':
         u=shutil.disk_usage(root)
         return f'工作盘总计 {u.total/2**30:.1f} GiB，已用 {u.used/2**30:.1f} GiB，剩余 {u.free/2**30:.1f} GiB'
@@ -159,10 +191,19 @@ def inspect(site,kind,root):
         return '内存占用前五 · '+'，'.join(f'{name} {size//1024} MiB' for size,name in sorted(rows,reverse=True)[:5])
     if kind=='services':
         pairs=policy(site)
+        if OPS.is_socket():
+            items=[UNITS[site]+' '+state(UNITS[site])]
+            for key,v in list(pairs.items())[:8]:
+                try:
+                    row=control('state',v)
+                    items.append(key+' '+row['ActiveState']+' · 自动重启 '+row.get('NRestarts','0')+' 次 · 实例 '+(row.get('InvocationID') or '无')[:8])
+                except ValueError:items.append(key+' 不可用')
+            return '；'.join(items)
         try:own=state(UNITS[site])
         except (OSError,ValueError,subprocess.SubprocessError):own='进程在线 · systemd 状态未授权'
         return UNITS[site]+' '+own+' · monitor 可用'+' · 授权服务 '+('，'.join(k+':'+state(v) for k,v in list(pairs.items())[:4]) or '无')
     if kind=='logs':
+        if OPS.is_socket():return control('logs',UNITS[site])['text']
         try:log=fixed(['journalctl','--quiet','--no-pager','-u',UNITS[site],'-n','100','-o','cat'])
         except (OSError,ValueError,subprocess.SubprocessError):log=''
         if not log or log=='-- No entries --':
@@ -225,20 +266,60 @@ def packet(j,s,task,k):
         idx=0 if s is j['steps'][0] else 1
         task.update(index=idx,offset=j.get('offset',0))
         if idx:task['blob']=j['blob']
+        elif j.get('offset'):task.update(digest=j['sha'],size=j['size'])
         if j['kind']=='release':task['commit']=j['commit']
         elif j['arg'].split('|')[idx]=='library':task['library']=True
-    if j['kind']=='service' and j.get('watch'):task['watch']=j['watch']
+    if j['kind']=='service' and j.get('watch'):
+        task['watch']=dict(j['watch'],cooled=time.time()-j['watch'].get('last',0)>=600)
     return task
 
-def encode(raw,offset):
+def pack(data,size,digest,budget):
+    if budget not in (BLOCK,2*BLOCK,WIRE):raise ValueError()
+    blob=dict(size=size,sha=digest)
+    if budget>BLOCK:
+        # Highly redundant documents need far fewer round trips. Never expand untrusted sizes.
+        compressed=zlib.compress(data,1)
+        if len(compressed)<=budget and len(compressed)+64<len(data):
+            blob.update(codec='zlib',length=len(data))
+            data=compressed
+        else:
+            data=data[:budget]
+            blob['length']=len(data)
+    else:data=data[:BLOCK]
+    return dict(blob,data=base64.b64encode(data).decode('ascii'))
+
+def encode(raw,offset,budget=BLOCK):
     if not 0<=offset<len(raw)<=LIMIT:raise ValueError('空文件或大小超过 8 MiB')
-    return dict(data=base64.b64encode(raw[offset:offset+BLOCK]).decode(),size=len(raw),sha=sha(raw))
+    return pack(raw[offset:offset+EXPANDED],len(raw),sha(raw),budget)
+
+def file_block(path,t):
+    offset=t['offset']
+    budget=t.get('budget',BLOCK)
+    if not offset or not t.get('digest'):return encode(readfile(path),offset,budget)
+    if path.is_symlink() or not path.is_file():raise ValueError()
+    with path.open('rb') as stream:
+        info=os.fstat(stream.fileno())
+        if info.st_nlink!=1 or not 0<offset<info.st_size<=LIMIT or info.st_size!=t['size']:raise ValueError()
+        stream.seek(offset)
+        data=stream.read(EXPANDED if budget>BLOCK else BLOCK)
+    # The receiver checks the whole file before publication even after a reconnect.
+    return pack(data,info.st_size,t['digest'],budget)
 
 def decode(blob,offset):
     size=blob['size']
     if type(size)!=int or not 0<=offset<size<=LIMIT or not re.fullmatch('[0-9a-f]{64}',blob['sha']):raise ValueError()
+    count=blob.get('length',min(size-offset,BLOCK))
+    if type(count)!=int or not min(size-offset,BLOCK)<=count<=min(size-offset,EXPANDED):raise ValueError()
     part=base64.b64decode(blob['data'],validate=True)
-    if len(part)!=min(size-offset,BLOCK):raise ValueError()
+    if len(part)>WIRE:raise ValueError()
+    if blob.get('codec')=='zlib':
+        try:
+            decoder=zlib.decompressobj()
+            part=decoder.decompress(part,count+1)
+            if not decoder.eof or decoder.unused_data:raise ValueError()
+        except zlib.error as exc:raise ValueError() from exc
+    elif 'codec' in blob:raise ValueError()
+    if len(part)!=count:raise ValueError()
     return part
 
 def accept(j,s,reply):
@@ -254,15 +335,17 @@ def accept(j,s,reply):
         offset=j.get('offset',0)
         if s is j['steps'][0]:
             blob=reply['blob']
-            decode(blob,offset)
+            count=len(decode(blob,offset))
             if offset and (j['sha'],j['size'])!=(blob['sha'],blob['size']):raise ValueError('传输期间文件发生变化')
-            j.update(blob=blob,sha=blob['sha'],size=blob['size'])
+            j.update(blob=blob,sha=blob['sha'],size=blob['size'],count=count)
         else:
             j.pop('blob')
-            if offset+BLOCK<j['size']:
-                j['offset']=offset+BLOCK
+            if reply.get('sha')!=j['sha']:raise ValueError('目标文件校验失败')
+            end=offset+j.get('count',BLOCK)
+            if end<j['size']:
+                j['offset']=end
                 for step in j['steps']:step.update(state='queued',text=f"进度 {j['offset']*100//j['size']}%")
-            elif reply.get('sha')!=j['sha']:raise ValueError('目标文件校验失败')
+
 
 def readfile(path):
     if not path.is_file() or path.is_symlink() or path.stat().st_nlink!=1 or path.stat().st_size>LIMIT:
@@ -278,7 +361,10 @@ def receive(t,root,name):
         if sha(readfile(dest))==blob['sha']:return True
         raise ValueError('目标已有同名文件，未覆盖')
     if part.exists() and not part.is_symlink() and part.is_file() and part.stat().st_size==offset+len(data):
-        if readfile(part)[offset:]!=data:raise ValueError('重发分块内容不一致')
+        if part.stat().st_nlink!=1:raise ValueError()
+        with part.open('rb') as check:
+            check.seek(offset)
+            if check.read(len(data))!=data:raise ValueError('重发分块内容不一致')
     elif offset==0:
         for prev in root.glob('.part-*'):
             if prev.is_file() and not prev.is_symlink() and time.time()-prev.stat().st_mtime>86400:prev.unlink()
@@ -344,10 +430,14 @@ def service(t):
     if verb=='unwatch':return dict(text='自动恢复已关闭')
     if verb!='watch':return dict(text=operate(unit,verb))
     m=t.get('watch',{})
-    failed=state(unit)=='failed'
-    if failed and m.get('failed') and time.time()-m.get('last',0)>=600:
-        return dict(text='连续两次故障，执行恢复 · '+operate(unit,'restart'),recovered=True)
-    return dict(text='已监测 · '+unit+(' 故障，等待复查' if failed else ' 未发现失败状态'),failed=failed)
+    row=control('state',unit) if OPS.is_socket() else {'ActiveState':state(unit)}
+    status=row['ActiveState']
+    count=int(row.get('NRestarts',0))
+    if status=='failed' and m.get('failed') and m.get('cooled'):
+        return dict(text='连续两次故障，执行恢复 · '+operate(unit,'recover'),recovered=True,restarts=0)
+    recovered=status=='active' and count>m.get('restarts',count)
+    note='系统已自动恢复' if recovered else {'failed':'故障，等待复查','inactive':'已停止，不触发恢复'}.get(status,status)
+    return dict(text='已监测 · '+unit+' · '+note,failed=status=='failed',restarts=count,native=recovered)
 
 def perform(t,base,site):
     kind,arg=t['kind'],t['arg']
@@ -381,8 +471,8 @@ def perform(t,base,site):
         if sites[t['index']]!=site:raise ValueError()
         name=filename(arg.split('|')[-1]) if kind=='transfer' else t['id']+'.zip'
         if t['index']==0:
-            raw=readfile(root/name) if kind=='transfer' else bundle(t)
-            return dict(text=f'已读取 {len(raw)} 字节',blob=encode(raw,t['offset']))
+            blob=file_block(root/name,t) if kind=='transfer' else encode(bundle(t),t['offset'])
+            return dict(text=f"已读取 {blob['size']} 字节",blob=blob)
         done=receive(t,root,name)
         result='已校验 '+name if done else '传输中'
         if done and kind=='release':result=activate(root,t['id'])

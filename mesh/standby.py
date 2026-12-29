@@ -76,8 +76,12 @@ class Store:
                 j=self.kernel.act(k,action,'desktop')
                 return dict(type='ok',kernel=self.kernel.snapshot(k),job=self.kernel.view(j) if j else None)
             elif m['op']=='work':
+                self.grant(k)
+                if m.get('compact') is True:self.kernel.compact_pc.add(k)
+                else:self.kernel.compact_pc.discard(k)
                 return dict(type='ok',task=self.kernel.work(k,'pc',m.get('receipt')))
             elif m['op'] == 'revoke':
+                self.kernel.compact_pc.discard(k)
                 self.db.execute('DELETE FROM phones WHERE k=?', (k,))
                 for site in ('pc','x3','phone'):self.kernel.online.pop((k,site),None)
             elif m['op']=='sync':
@@ -280,6 +284,24 @@ class Pi:
                 write({'type':'cancel'})
 
 
+def service_intent(text):
+    """Strict single-intent shortcut. It can create a card, never approve one."""
+    cue=re.sub(r'\s+','',text.casefold()).rstrip('。！!.')
+    head=r'^(?:请)?(?:帮我|给我|麻烦)?'
+    site=r'(x3|开发板|vps|服务器)(?:上)?(?:栖络)?(?:的)?'
+    query=re.fullmatch(head+r'(?:查一下|查看|看看|查询)'+site+r'(?:系统)?服务状态',cue)
+    if query:
+        target='x3' if query[1] in ('x3','开发板') else 'vps'
+        return dict(kind='diagnose',arg=target+'|services')
+    op=re.fullmatch(head+r'(重启|启动|停止|开启故障巡检|关闭故障巡检)'+site+
+                    r'((?:系统)?资源采样(?:服务)?(?:metrics)?|metrics|图片分类与ros自检|accelerator)(?:，给我确认卡片)?',cue)
+    if not op:return None
+    target='x3' if op[2] in ('x3','开发板') else 'vps'
+    alias='accelerator' if op[3] in ('accelerator','图片分类与ros自检') else 'metrics'
+    if alias=='accelerator' and target!='x3':return None
+    verb={'启动':'start','停止':'stop','重启':'restart','开启故障巡检':'watch','关闭故障巡检':'unwatch'}[op[1]]
+    return dict(kind='service',arg='|'.join((target,verb,alias)))
+
 class Broker:
     def __init__(self, store, admin, pi, edge_key=None):
         self.store,self.admin,self.pi=store,admin,pi
@@ -289,7 +311,13 @@ class Broker:
         self.edge_key=edge_key
         self.edge_writer=None
         self.wakeup=asyncio.Event()
-        store.kernel.wake=self.wakeup.set
+        self.pc_waiters=set()
+        self.local_wakeup=asyncio.Event()
+        def wake():
+            self.wakeup.set()
+            self.local_wakeup.set()
+            for waiter in self.pc_waiters:waiter.set()
+        store.kernel.wake=wake
 
     async def local_step(self,k):
         kernel=self.store.kernel
@@ -305,7 +333,7 @@ class Broker:
                 if task['index']==0:
                     row=self.store.db.execute('SELECT data FROM files WHERE k=? AND name=? ORDER BY stamp DESC,rowid DESC LIMIT 1',(k,name)).fetchone()
                     if not row:raise ValueError()
-                    result=dict(text='已读取随身文件',blob=fleet.encode(row[0],task['offset']))
+                    result=dict(text='已读取随身文件',blob=fleet.encode(row[0],task['offset'],task.get('budget',fleet.BLOCK)))
                 else:
                     directory=fleet.folder(base,task['scope'])
                     staging='.lib-'+task['id']
@@ -325,6 +353,7 @@ class Broker:
 
     async def local_loop(self):
         while True:
+            self.local_wakeup.clear()
             active=False
             keys=self.store.db.execute("""SELECT DISTINCT k FROM jobs WHERE
                 json_extract(payload,'$.state') IN ('queued','running')
@@ -338,13 +367,40 @@ class Broker:
                                 data=dict(self.store.state(k),kernel=self.store.kernel.snapshot(k))
                                 client.write(json.dumps(data,ensure_ascii=False).encode()+b'\n')
                 except (PermissionError,ValueError,TypeError,KeyError,OSError,sqlite3.Error):continue
-            await asyncio.sleep(.04 if active else .4)
+            try:await asyncio.wait_for(self.local_wakeup.wait(),.04 if active else 1)
+            except asyncio.TimeoutError:pass
+
+    async def desktop_stream(self,k,r,send,first):
+        # Bind the connection to one grant. No admin operations on subsequent frames.
+        started=time.monotonic()
+        pending=first
+        try:
+            while True:
+                self.store.grant(k)
+                req=json.loads(await asyncio.wait_for(r.readline(),10))
+                if not isinstance(req,dict) or set(req)-{'receipt','wait'}:raise ValueError()
+                action=dict(op='work',key=k,compact=True,receipt=req.get('receipt'))
+                result=self.store.manage(action)
+                if req.get('wait') is True and not req.get('receipt') and not result['task']:
+                    event=asyncio.Event()
+                    self.pc_waiters.add(event)
+                    try:
+                        try:await asyncio.wait_for(event.wait(),1.6)
+                        except asyncio.TimeoutError:pass
+                        result=self.store.manage(action)
+                    finally:self.pc_waiters.discard(event)
+                pending=result['task']
+                result['keep']=bool(pending) or time.monotonic()-started<90
+                await send(result)
+                if not result['keep']:return
+        finally:
+            self.store.kernel.disconnected(k,pending)
 
     async def edge_loop(self,r,w,send):
         kernel=self.store.kernel
         if self.edge_writer:self.edge_writer.close()
         self.edge_writer=w
-        last=None
+        last=task=None
         try:
             while self.edge_writer is w:
                 self.wakeup.clear()
@@ -376,6 +432,7 @@ class Broker:
                     try:await asyncio.wait_for(self.wakeup.wait(),5)
                     except TimeoutError:pass
         finally:
+            kernel.disconnected(last,task)
             if self.edge_writer is w:
                 self.edge_writer=None
                 kernel.edge_seen=-100.0
@@ -419,7 +476,17 @@ class Broker:
                 if any(p['key']=='clock' for p in plugins):
                     now=local_time()
                     messages[0]['content']+=f' 当前北京时间 {now:%Y-%m-%d %H:%M}，星期{"一二三四五六日"[now.weekday()]}。本地日期和时间可直接回答。'
-                result=(await self.pi.request(k,dict(type='chat',messages=messages,plugins=plugins),transmit,invoke))['answer']
+                intent=service_intent(text)
+                if intent:
+                    try:
+                        job=await invoke(intent)
+                        if job['state']=='confirm':
+                            result=f"已创建 {job['arg'].split('|')[0].upper()} 的服务操作卡片，请在任务页确认。"
+                        else:result=job['result'] or '正在等待设备回执，可在任务页查看进度。'
+                    except ValueError:result='无法提交，请检查跨端授权、插件开关和任务数量。'
+                    await transmit(dict(type='assistant.delta',text=result))
+                else:
+                    result=(await self.pi.request(k,dict(type='chat',messages=messages,plugins=plugins),transmit,invoke))['answer']
                 if result:
                     if self.store.generation(k)==generation:self.store.remember(k,text,result,receipts)
                     await transmit(dict(type='assistant.completed'))
@@ -458,6 +525,7 @@ class Broker:
                 return
             if 'edge' in m:
                 if self.edge_key and secrets.compare_digest(self.edge_key,m['edge']):
+                    self.store.kernel.compact_edge=m.get('compact') is True
                     await self.edge_loop(r,w,send)
                 return
             if 'admin' in m:
@@ -467,6 +535,10 @@ class Broker:
                     result=self.store.manage(m)
                 except (ValueError,KeyError,TypeError,AttributeError):
                     await send(dict(type='invalid'))
+                    return
+                if m['op']=='work' and m.get('stream') is True:
+                    await send(dict(result,keep=True))
+                    await self.desktop_stream(m['key'],r,send,result['task'])
                     return
                 if m['op']=='revoke':
                     await self.pi.request(m['key'],dict(type='purge'))
@@ -479,7 +551,7 @@ class Broker:
             self.sessions.setdefault(k,set()).add(w)
             await send(snapshot())
             while True:
-                raw=await asyncio.wait_for(r.readline(),35)
+                raw=await asyncio.wait_for(r.readline(),60 if chat and not chat.done() else 35)
                 if not raw:
                     break
                 m=json.loads(raw)

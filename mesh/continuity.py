@@ -65,7 +65,7 @@ fi
 if test -e "$unit"; then grep -qx 'Description=Jarvis continuity gateway' "$unit" || exit 22; fi
 cd "$d"
 temp=$(mktemp -d)
-trap 'rm -f "$temp/life.py" "$temp/fleet.py" "$temp/library_store.py" "$temp/pypdf.whl" "$temp/edge" "$temp/admin" "$temp/provider" "$temp/standby.py" "$temp/kernel.py" "$temp/unit" "$temp/model-hub.mjs" "$temp/portable-tools.mjs"; rmdir "$temp"' EXIT
+trap 'rm -f "$temp/install_ops.sh" "$temp/system_ops.py" "$temp/system_metrics.py" "$temp/life.py" "$temp/fleet.py" "$temp/library_store.py" "$temp/pypdf.whl" "$temp/edge" "$temp/admin" "$temp/provider" "$temp/standby.py" "$temp/kernel.py" "$temp/unit" "$temp/model-hub.mjs" "$temp/portable-tools.mjs"; rmdir "$temp"' EXIT
 tar --no-same-owner -xf - -C "$temp"
 if test -e admin; then cmp -s admin "$temp/admin" || exit 23; fi
 if ! test -x sdk/bin/node; then
@@ -109,6 +109,7 @@ systemctl enable jarvis-continuity.service
 systemctl restart jarvis-continuity.service
 sleep 1
 systemctl is-active --quiet jarvis-continuity.service
+sh "$temp/install_ops.sh" vps >&2
 openssl x509 -in server.pem -outform PEM
 """
     import sys
@@ -117,7 +118,8 @@ openssl x509 -in server.pem -outform PEM
         subprocess.run([sys.executable,'-m','pip','download','--only-binary=:all:','--no-deps','pypdf==7.4.2','-d',str(STATE)],check=True)
     if hashlib.sha256(wheel.read_bytes()).hexdigest()!='50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7':
         raise RuntimeError('Unexpected PDF dependency')
-    files={'life.py':Path(__file__).with_name('life.py').read_bytes(),'library_store.py':Path(__file__).with_name('library_store.py').read_bytes(),
+    files={**{name:Path(__file__).with_name(name).read_bytes().replace(b'\r\n',b'\n') for name in ('install_ops.sh','system_ops.py','system_metrics.py')},
+           'life.py':Path(__file__).with_name('life.py').read_bytes(),'library_store.py':Path(__file__).with_name('library_store.py').read_bytes(),
            'pypdf.whl':wheel.read_bytes(),'fleet.py':Path(__file__).with_name('fleet.py').read_bytes(),
            'kernel.py':Path(__file__).with_name('kernel.py').read_bytes(),
            'portable-tools.mjs':(Path(__file__).resolve().parents[1]/'agent-bridge/portable-tools.mjs').read_bytes(),
@@ -136,22 +138,67 @@ def fingerprint():
 
 _cached = None
 def dial():
+    # Only retry the handshake. After application bytes are sent, a lost reply
+    # cannot establish whether a service operation already ran.
     global _cached
     target=host()
-    if not _cached or _cached[0]!=target or time.monotonic()-_cached[1]>120:
-        _cached=(target,time.monotonic(),physical_sources(target)[0])
     ctx=ssl.create_default_context(cafile=str(CERT))
     ctx.check_hostname=False
-    try:
-        sock=socket.create_connection((target.split('@')[-1],PORT),timeout=6,source_address=(_cached[2],0))
-        tls=ctx.wrap_socket(sock)
-        if hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest()!=fingerprint():
-            tls.close()
-            raise ssl.SSLError('Invalid pin')
-        return tls
-    except OSError:
-        _cached=None
-        raise
+    failed=None
+    for attempt in range(2):
+        if not _cached or _cached[0]!=target or time.monotonic()-_cached[1]>120:
+            candidates=physical_sources(target)
+            if not candidates:raise OSError("No direct physical route")
+            addr=next((ip for ip in candidates if ip!=failed),candidates[0])
+            _cached=(target,time.monotonic(),addr)
+        source=_cached[2]
+        try:
+            with socket.create_connection((target.split('@')[-1],PORT),timeout=4 if not attempt else 6,
+                                          source_address=(source,0)) as sock:
+                sock.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
+                tls=ctx.wrap_socket(sock)
+            tls.settimeout(6)
+            if hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest()!=fingerprint():
+                tls.close()
+                raise ssl.SSLError('Invalid pin')
+            return tls
+        except ssl.SSLError:
+            raise
+        except OSError:
+            failed=source
+            _cached=None
+            if attempt:raise
+
+class WorkLink:
+    """One persistent, pinned channel per desktop worker and pairing."""
+    def __init__(self,key):
+        self.key=key
+        self.conn=None
+        self.last=0
+
+    def close(self):
+        if self.conn:
+            self.reader.close()
+            self.conn.close()
+            self.conn=None
+
+    def work(self,receipt=None,wait=False):
+        if time.monotonic()-self.last>7:self.close()
+        msg=dict(receipt=receipt,wait=wait)
+        try:
+            if not self.conn:
+                self.conn=dial()
+                self.reader=self.conn.makefile('rb')
+                msg.update(admin=ADMIN.read_text().strip(),op='work',key=self.key,compact=True,stream=True)
+            self.conn.sendall(json.dumps(msg,ensure_ascii=False).encode()+b'\n')
+            result=json.loads(self.reader.readline(131072))
+            self.last=time.monotonic()
+            if result.get('type')!='ok':raise PermissionError()
+            if not result.get('keep'):self.close()
+            return result['task']
+        except Exception:
+            self.close()
+            raise
 
 def manage(op,key,**data):
     with dial() as tls:

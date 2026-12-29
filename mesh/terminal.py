@@ -115,16 +115,17 @@ def drive(k,action):
                 except FileExistsError:return dict(error='文件名已存在，请选用新名称')
             return reply
 
-def poll(d):
-    k=d['cloud']
-    task=continuity.manage('work',k)['task']
-    if not task:return False
+def poll(d,link,wait=False):
     if not d.get('fleet'):return False
+    k=d['cloud']
+    if link.key!=k:raise ValueError()
+    task=link.work(wait=wait)
+    if not task:return False
     if task['kind'] in fleet.CATALOG:
         if task.get('scope')!=fleet.sha(('vault:'+k).encode()):raise ValueError()
         if task['kind']=='release':task['owner']=k
         receipt=fleet.execute(task,Path.home()/'Documents'/'Qilo Exchange','pc')
-        continuity.manage('work',k,receipt=receipt)
+        link.work(receipt)
         return True
     if task['kind']=='code':
         if coding.acquire(blocking=False):
@@ -136,19 +137,29 @@ def poll(d):
         receipt=dict(ticket=task['ticket'],ok=True,text=result)
     except (OSError,ValueError,KeyError,subprocess.SubprocessError):
         receipt=dict(ticket=task['ticket'],ok=False,text='开发板离线或 SSH 未授权' if task.get('site')=='x3' else '电脑任务执行失败')
-    continuity.manage('work',k,receipt=receipt)
+    link.work(receipt)
     return True
 
 def serve(stop):
-    while not stop.is_set():
-        active=False
-        try:
-            for d in devices().values():
-                if d.get('fleet') and not stop.is_set():
-                    try:active=poll(d) or active
+    links={}
+    try:
+        while not stop.is_set():
+            active=False
+            delay=2
+            try:
+                grants={d['cloud']:d for d in devices().values() if d.get('fleet')}
+                for key in set(links)-grants:links.pop(key).close()
+                for key,d in grants.items():
+                    if stop.is_set():break
+                    if key not in links:links[key]=continuity.WorkLink(key)
+                    try:
+                        active=poll(d,links[key],wait=len(grants)==1) or active
+                        delay=.06 if len(grants)==1 else .6
                     except (OSError,ValueError,subprocess.SubprocessError,IndexError):pass
-        except (OSError,ValueError):pass
-        stop.wait(.15 if active else 3)
+            except (OSError,ValueError):pass
+            stop.wait(.01 if active else delay)
+    finally:
+        for link in links.values():link.close()
 
 def request(action):
     directory=devices()

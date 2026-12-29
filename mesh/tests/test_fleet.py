@@ -154,7 +154,7 @@ class Fleet(unittest.TestCase):
             for _ in range(3):
                 self.k.db.execute('UPDATE watches SET due=0')
                 self.do('vps')
-            op.assert_called_once_with('qilo-app-demo.service','restart')
+            op.assert_called_once_with('qilo-app-demo.service','recover')
         self.act('approve',id=self.job('service','vps|unwatch|demo')['id'])
         self.assertEqual(self.k.snapshot(self.key)['watches'],[])
 
@@ -199,3 +199,117 @@ class Fleet(unittest.TestCase):
             agent.bind(self.key,'','syntax')
             self.assertFalse(fleet.execute(send,self.root/'pc','pc')['ok'])
         self.assertEqual((project/'main.py').read_text(),'price=3\n')
+
+    def test_codec_limits(self):
+        import base64,zlib
+        raw=b'0123456789'*80000
+        blob=fleet.encode(raw,0,fleet.WIRE)
+        self.assertEqual(blob['codec'],'zlib')
+        self.assertEqual(fleet.decode(blob,0),raw[:fleet.EXPANDED])
+        binary=secrets.token_bytes(80000)
+        self.assertEqual(fleet.decode(fleet.encode(binary,0,fleet.WIRE),0),binary[:fleet.WIRE])
+        self.assertEqual(fleet.decode(fleet.encode(binary,0),0),binary[:fleet.BLOCK])
+        for invalid in (dict(length=0),dict(length=True),dict(length=fleet.EXPANDED+1),
+                        dict(codec='unknown'),dict(data='abcd'),
+                        dict(data=base64.b64encode(zlib.compress(raw)).decode())):
+            with self.assertRaises(ValueError):fleet.decode(dict(blob,**invalid),0)
+
+    def test_transfer_disconnect_and_stale_ticket(self):
+        self.k.compact_edge=True
+        self.k.compact_pc.add(self.key)
+        self.act('approve',id=self.job('transfer','pc|x3|a.txt')['id'])
+        src=fleet.folder(self.root/'pc',self.scope)/'a.txt'
+        src.write_bytes(b'a'*300000)
+        self.do('pc')
+        first=self.k.work(self.key,'x3')
+        self.assertEqual(first['blob']['codec'],'zlib')
+        reply=fleet.execute(first,self.root/'x3','x3')
+        self.k.disconnected(self.key,first)
+        retry=self.k.work(self.key,'x3')
+        self.assertNotEqual(first['ticket'],retry['ticket'])
+        self.k.work(self.key,'x3',reply)
+        self.assertEqual(self.k.jobs(self.key)[0]['steps'][1]['state'],'running')
+        self.k.work(self.key,'x3',fleet.execute(retry,self.root/'x3','x3'))
+        self.assertEqual(self.k.jobs(self.key)[0]['offset'],fleet.EXPANDED)
+        while self.k.jobs(self.key)[0]['state'] not in fleet.FINAL:
+            self.do('pc')
+            self.do('x3')
+        self.assertEqual((self.root/'x3'/self.scope/'a.txt').read_bytes(),src.read_bytes())
+
+    def test_disconnect_cannot_replay_service(self):
+        self.act('approve',id=self.job('service','x3|restart|metrics')['id'])
+        task=self.k.work(self.key,'x3')
+        self.k.disconnected(self.key,task)
+        self.assertIsNone(self.k.work(self.key,'x3'))
+        with patch('kernel.time.time',return_value=time.time()+60):
+            self.assertEqual(self.k.snapshot(self.key)['jobs'][0]['state'],'failed')
+
+    def test_fast_requests_still_require_confirmation(self):
+        from standby import service_intent
+        action=service_intent('请帮我重启 X3 上的资源采样服务。')
+        self.assertEqual(action,dict(kind='service',arg='x3|restart|metrics'))
+        self.assertEqual(self.job(**action)['state'],'confirm')
+        self.assertIsNone(self.k.work(self.key,'x3'))
+        self.assertEqual(service_intent('看看服务器的服务状态')['arg'],'vps|services')
+        for text in ['不要重启 X3 的资源采样服务','启动 X3 的其他服务','启动VPS accelerator','重启x3 metrics 再重启vps','如何重启VPS metrics？']:
+            self.assertIsNone(service_intent(text))
+
+    def test_interactive_precedes_transfer(self):
+        self.act('approve',id=self.job('transfer','x3|pc|data.png')['id'])
+        self.job('diagnose','x3|services')
+        self.assertEqual(self.k.work(self.key,'x3')['kind'],'diagnose')
+
+    def test_service_authority(self):
+        import system_ops as ops
+        unit=ops.METRICS
+        with patch.object(ops,'allowed',return_value={unit}),patch.object(ops,'call') as call:
+            for name,verb in [('sshd.service','stop'),('qilo-app-foreign.service','start'),
+                               ('jarvis-edge.service','restart'),(unit,'enable'),(unit,'restart;reboot')]:
+                with self.assertRaises((PermissionError,ValueError)):
+                    ops.handle('x3',dict(unit=name,verb=verb))
+            call.assert_not_called()
+            with patch.object(ops,'status',return_value=dict(ActiveState='inactive')):
+                with self.assertRaises(ValueError):ops.handle('x3',dict(unit=unit,verb='recover'))
+                call.assert_not_called()
+            with patch.object(ops,'status',side_effect=[dict(ActiveState='active',InvocationID='a'),dict(ActiveState='active',InvocationID='b')]):
+                row=ops.handle('x3',dict(unit=unit,verb='restart'))
+                self.assertEqual(row['InvocationID'],'b')
+                call.assert_called_once_with('/usr/bin/systemctl','--no-ask-password','restart',unit)
+
+    def test_active_service_watch_does_not_restart_manual_stop(self):
+        j=self.job('service','x3|watch|metrics')
+        self.act('approve',id=j['id'])
+        with patch('fleet.policy',return_value={'metrics':'qilo-app-metrics.service'}),patch('fleet.state',return_value='inactive'),patch('fleet.operate') as op:
+            for _ in range(3):
+                self.k.db.execute('UPDATE watches SET due=0')
+                self.assertIn('已停止',self.do('x3')['text'])
+            op.assert_not_called()
+
+    def test_receiver_detects_same_size_source_edit(self):
+        self.act('approve',id=self.job('transfer','pc|x3|edit.txt')['id'])
+        src=fleet.folder(self.root/'pc',self.scope)/'edit.txt'
+        src.write_bytes(b'a'*(fleet.BLOCK+2))
+        self.do('pc')
+        self.do('x3')
+        src.write_bytes(b'b'*(fleet.BLOCK+2))
+        self.do('pc')
+        self.assertFalse(self.do('x3')['ok'])
+        self.assertFalse((self.root/'x3'/self.scope/'edit.txt').exists())
+
+    def test_handshake_route_refresh_without_replaying_actions(self):
+        import continuity as link
+        from unittest.mock import MagicMock
+        import ssl
+        ctx=MagicMock()
+        ctx.wrap_socket.return_value.getpeercert.return_value=b'fixture'
+        with patch.object(link,'_cached',None),patch.object(link,'host',return_value='192.0.2.1'), \
+             patch.object(link,'physical_sources',return_value=['192.0.2.10','192.0.2.11']), \
+             patch.object(link,'fingerprint',return_value=fleet.sha(b'fixture')), \
+             patch.object(link.ssl,'create_default_context',return_value=ctx), \
+             patch.object(link.socket,'create_connection',side_effect=[TimeoutError(),MagicMock()]) as connect:
+            self.assertIs(link.dial(),ctx.wrap_socket.return_value)
+            self.assertEqual([c.kwargs['source_address'][0] for c in connect.call_args_list],['192.0.2.10','192.0.2.11'])
+            connect.reset_mock()
+            connect.side_effect=ssl.SSLError('certificate')
+            with self.assertRaises(ssl.SSLError):link.dial()
+            connect.assert_called_once()

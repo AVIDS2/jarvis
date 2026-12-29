@@ -126,6 +126,7 @@ def connect(config):
     ctx.verify_mode=ssl.CERT_NONE
     ctx.minimum_version=ssl.TLSVersion.TLSv1_2
     with socket.create_connection((address,28445),timeout=42) as raw:
+        raw.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
         tls=ctx.wrap_socket(raw)
         if not secrets.compare_digest(hashlib.sha256(tls.getpeercert(True)).hexdigest(),config['pin']):
             tls.close()
@@ -165,7 +166,7 @@ def run():
     while True:
         try:
             with connect(config) as sock, sock.makefile('rb') as stream:
-                sock.sendall(json.dumps({'edge':config['key']}).encode()+b'\n')
+                sock.sendall(json.dumps({'edge':config['key'],'compact':True}).encode()+b'\n')
                 keep=None
                 while True:
                     msg=json.loads(stream.readline(65536))

@@ -86,7 +86,7 @@ for name in jarvis-edge jarvis-hub-boot; do
 done
 test -r "$HOME/.jarvis-week1/state/release"
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/x3_accel.py" "$tmp/qilo-x3.socket" "$tmp/qilo-x3@.service" "$tmp/config" "$tmp/fleet.py" "$tmp/edge_worker.py" "$tmp/unit" "$tmp/hub" "$tmp/boot"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/install_ops.sh" "$tmp/system_ops.py" "$tmp/system_metrics.py" "$tmp/x3_accel.py" "$tmp/qilo-x3.socket" "$tmp/qilo-x3@.service" "$tmp/config" "$tmp/fleet.py" "$tmp/edge_worker.py" "$tmp/unit" "$tmp/hub" "$tmp/boot"; rmdir "$tmp"' EXIT
 tar --no-same-owner -xf - -C "$tmp"
 sudo -n install -d -m755 "$d"
 sudo -n touch "$d/.jarvis-edge"
@@ -107,6 +107,7 @@ sudo -n install -m644 "$tmp/hub" /etc/systemd/system/jarvis-hub-boot.service
 sudo -n systemctl daemon-reload
 sudo -n systemctl enable jarvis-edge jarvis-hub-boot
 sudo -n systemctl restart jarvis-edge
+sudo -n sh "$tmp/install_ops.sh" x3
 if test -f /etc/systemd/system/qilo-x3.socket; then sudo -n systemctl enable --now qilo-x3.socket; fi
 for i in $(seq 1 20);do test ! -s /run/jarvis-edge/epoch || break; sleep 1; done
 test -s /run/jarvis-edge/epoch || exit 43
@@ -121,7 +122,8 @@ def main():
     address=str(ipaddress.IPv4Address(host().split('@')[-1]))
     config=dict(address=address,pin=fingerprint(),key=EDGE.read_text().strip())
     if len(config['key'])<48:raise ValueError()
-    data=archive({'config':json.dumps(config).encode(),'unit':UNIT.encode(),
+    data=archive({**{name:Path(__file__).with_name(name).read_bytes().replace(b'\r\n',b'\n') for name in ('install_ops.sh','system_ops.py','system_metrics.py')},
+                  'config':json.dumps(config).encode(),'unit':UNIT.encode(),
                   'boot':BOOT.encode(),'hub':HUB.replace('BOARDUSER',target.split('@')[0]).encode(),
                   **{name:Path(__file__).with_name(name).read_bytes() for name in ('fleet.py','qilo-x3.socket','qilo-x3@.service','x3_accel.py')},
                   'edge_worker.py':Path(__file__).with_name('edge_worker.py').read_bytes()})

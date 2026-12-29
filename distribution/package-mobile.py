@@ -37,7 +37,7 @@ with zipfile.ZipFile(resources) as src, zipfile.ZipFile(mesh,'w',zipfile.ZIP_DEF
             z.writestr(name,src.read(name))
 with zipfile.ZipFile(mesh) as z:
     if z.testzip() or not all('jarvis/'+f in z.namelist() for f in (
-            'distribution/SILERO-LICENSE','mesh/kernel.py','mesh/fleet.py','mesh/qilo-x3.socket','mesh/qilo-x3@.service','mesh/x3_accel.py','mesh/code_agent.py','mesh/library_store.py','mesh/android/Drive.java','mesh/WORKSPACE.md','mesh/terminal.py','mesh/install_edge.py','mesh/edge_worker.py','mesh/android/Home.java','mesh/android/VoiceModels.java','mesh/memory_sync.py',
+            'distribution/SILERO-LICENSE','mesh/kernel.py','mesh/fleet.py','mesh/system_ops.py','mesh/system_metrics.py','mesh/install_ops.sh','mesh/qilo-x3.socket','mesh/qilo-x3@.service','mesh/x3_accel.py','mesh/code_agent.py','mesh/library_store.py','mesh/android/Drive.java','mesh/WORKSPACE.md','mesh/terminal.py','mesh/install_edge.py','mesh/edge_worker.py','mesh/android/Home.java','mesh/android/VoiceModels.java','mesh/memory_sync.py',
             'agent-bridge/model-hub.mjs','agent-bridge/portable-tools.mjs','auto-mobile.ps1')):
         raise ValueError("Incomplete mesh source")
 browser=out/(prefix+'-Browser.zip')
