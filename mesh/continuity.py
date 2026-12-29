@@ -65,7 +65,7 @@ fi
 if test -e "$unit"; then grep -qx 'Description=Jarvis continuity gateway' "$unit" || exit 22; fi
 cd "$d"
 temp=$(mktemp -d)
-trap 'rm -f "$temp/install_ops.sh" "$temp/system_ops.py" "$temp/system_metrics.py" "$temp/life.py" "$temp/fleet.py" "$temp/library_store.py" "$temp/pypdf.whl" "$temp/edge" "$temp/admin" "$temp/provider" "$temp/standby.py" "$temp/kernel.py" "$temp/unit" "$temp/model-hub.mjs" "$temp/portable-tools.mjs"; rmdir "$temp"' EXIT
+trap 'rm -f "$temp/install_ops.sh" "$temp/system_ops.py" "$temp/system_metrics.py" "$temp/life.py" "$temp/fleet.py" "$temp/library_store.py" "$temp/pypdf.whl" "$temp/edge" "$temp/admin" "$temp/provider" "$temp/standby.py" "$temp/federation.py" "$temp/kernel.py" "$temp/unit" "$temp/model-hub.mjs" "$temp/portable-tools.mjs"; rmdir "$temp"' EXIT
 tar --no-same-owner -xf - -C "$temp"
 if test -e admin; then cmp -s admin "$temp/admin" || exit 23; fi
 if ! test -x sdk/bin/node; then
@@ -95,6 +95,7 @@ install -m 644 "$temp/kernel.py" kernel.py
 install -m 644 "$temp/life.py" life.py
 install -m 644 "$temp/library_store.py" library_store.py
 install -m 644 "$temp/pypdf.whl" pypdf.whl
+install -m 644 "$temp/federation.py" federation.py
 install -m 644 "$temp/standby.py" standby.py
 install -m 644 "$temp/portable-tools.mjs" sdk/portable-tools.mjs
 install -m 644 "$temp/model-hub.mjs" sdk/model-hub.mjs
@@ -125,6 +126,7 @@ openssl x509 -in server.pem -outform PEM
            'portable-tools.mjs':(Path(__file__).resolve().parents[1]/'agent-bridge/portable-tools.mjs').read_bytes(),
            'model-hub.mjs':(Path(__file__).resolve().parents[1]/'agent-bridge/model-hub.mjs').read_bytes(),
            'edge':EDGE.read_bytes(),'admin':ADMIN.read_bytes(),'provider':provider.encode(),'unit':UNIT.encode(),
+           'federation.py':Path(__file__).with_name('federation.py').read_bytes(),
            'standby.py':Path(__file__).with_name('standby.py').read_bytes()}
     data=subprocess.run(vps_args(physical_sources(target)[0])+[target,cmd],input=archive(files),
                         stdout=subprocess.PIPE,check=True,timeout=260).stdout
@@ -184,7 +186,7 @@ class WorkLink:
 
     def work(self,receipt=None,wait=False):
         if time.monotonic()-self.last>7:self.close()
-        msg=dict(receipt=receipt,wait=wait)
+        msg=dict(receipt=receipt,wait=wait,node=True)
         try:
             if not self.conn:
                 self.conn=dial()
@@ -203,7 +205,7 @@ class WorkLink:
 def manage(op,key,**data):
     with dial() as tls:
         tls.sendall(json.dumps(dict(admin=ADMIN.read_text().strip(),op=op,key=key,**data),ensure_ascii=False).encode()+b'\n')
-        line=tls.makefile('rb').readline(131072)
+        line=tls.makefile('rb').readline(524288)
         if line and json.loads(line).get('type')=='invalid':raise ValueError('invalid request')
         if line and json.loads(line).get('type')=='revoked': raise PermissionError()
         if not line or (result:=json.loads(line)).get('type') not in ('ok','cloud'):

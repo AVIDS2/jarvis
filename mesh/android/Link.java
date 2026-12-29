@@ -126,6 +126,10 @@ public class Link extends Service {
     void route(String raw){
         try{
             String type=new JSONObject(raw).getString("type");
+            if("text".equals(type)){
+                JSONObject message=new JSONObject(raw);
+                if(!message.has("turn"))raw=message.put("turn",java.util.UUID.randomUUID().toString()).toString();
+            }
             if("kernel".equals(type)){
                 JSONObject request=new JSONObject(raw);
                 if("toggle".equals(request.optString("op"))&&"phone".equals(request.optString("kind")))
@@ -200,7 +204,7 @@ public class Link extends Service {
                 s.setSoTimeout(30000);
                 BufferedReader r=new BufferedReader(new InputStreamReader(s.getInputStream(),"UTF-8"));
                 PrintWriter w=new PrintWriter(new OutputStreamWriter(s.getOutputStream(),"UTF-8"),true);
-                w.println(new JSONObject().put("token",prefs.getString("backup","")).toString());
+                w.println(new JSONObject().put("token",prefs.getString("backup","")).put("node",true).toString());
                 outbox.clear();standby=s;
                 Thread tx=new Thread(()->{
                     long next=SystemClock.elapsedRealtime()+5000;
@@ -222,6 +226,10 @@ public class Link extends Service {
                         JSONObject e=new JSONObject(line);
                         switch(e.getString("type")){
                             case "revoked":revoked();return;
+                            case "pi":
+                                Home runtime=screen;
+                                if(runtime!=null)runtime.piFrame(e.toString());
+                                continue;
                             case "work":
                                 if("app".equals(e.optString("kind"))&&"phone".equals(e.optString("site"))){
                                     apps.dispatch(e);continue;

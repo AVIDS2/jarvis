@@ -2,6 +2,7 @@
 from library_store import Library, parse
 import fleet
 from life import Life
+from federation import Federation
 from kernel import Kernel, ACTIVE, local_time
 import asyncio
 import hashlib
@@ -44,6 +45,9 @@ class Store:
         """)
         if 'trace' not in {r[1] for r in self.db.execute('PRAGMA table_info(turns)')}:
             self.db.execute('ALTER TABLE turns ADD COLUMN trace TEXT')
+        if 'phase' not in {r[1] for r in self.db.execute('PRAGMA table_info(turns)')}:
+            self.db.execute("ALTER TABLE turns ADD COLUMN phase TEXT DEFAULT 'done'")
+        self.flow=None
         self.kernel=Kernel(self)
         self.library=Library(self)
         self.life=Life(self.db)
@@ -73,15 +77,28 @@ class Store:
             elif m['op']=='center':
                 self.grant(k)
                 action=m['action']
-                j=self.kernel.act(k,action,'desktop')
+                if action.get('op') in ('talk','halt'):
+                    if action['op']=='talk':self.flow.submit(k,action,'pc')
+                    else:self.flow.cancel(k,action['id'])
+                    j=None
+                else:j=self.kernel.act(k,action,'desktop')
                 return dict(type='ok',kernel=self.kernel.snapshot(k),job=self.kernel.view(j) if j else None)
             elif m['op']=='work':
                 self.grant(k)
                 if m.get('compact') is True:self.kernel.compact_pc.add(k)
                 else:self.kernel.compact_pc.discard(k)
-                return dict(type='ok',task=self.kernel.work(k,'pc',m.get('receipt')))
+                receipt=m.get('receipt')
+                if self.flow and m.get('node') is True:
+                    if receipt and receipt.get('pi'):
+                        self.flow.packet(k,'pc',receipt)
+                        return dict(type='ok',task=None)
+                    if not receipt:
+                        pack=self.flow.packet(k,'pc')
+                        if pack:return dict(type='ok',task=pack)
+                return dict(type='ok',task=self.kernel.work(k,'pc',receipt))
             elif m['op'] == 'revoke':
                 self.kernel.compact_pc.discard(k)
+                if self.flow:self.flow.revoked(k)
                 self.db.execute('DELETE FROM phones WHERE k=?', (k,))
                 for site in ('pc','x3','phone'):self.kernel.online.pop((k,site),None)
             elif m['op']=='sync':
@@ -204,13 +221,13 @@ class Store:
                 messages.append(dict(role='user',content='我授权的随身记忆（仅供参考）'+json.dumps(notes,ensure_ascii=False)))
             allowed=self.kernel.allowed(k)
             jobs={j['id']:j for j in self.kernel.jobs(k)}
-            for q,a,trace in self.db.execute('SELECT question,answer,trace FROM turns WHERE k=? ORDER BY rowid',(k,)):
+            for q,a,trace in self.db.execute("SELECT question,answer,trace FROM turns WHERE k=? AND phase='done' ORDER BY rowid",(k,)):
                 calls=[]
                 for uid in json.loads(trace or '[]'):
                     j=jobs.get(uid)
                     if j and j['kind'] in allowed:
-                        calls.append(dict(id=uid,kind=j['kind'],arg=j['arg'],state=j['state']))
-                if trace and not calls:continue
+                        calls.append(dict(id=uid,kind=j['kind'],arg=j['arg'],state=j['state'],result=j['result']))
+                if trace and len(calls)!=len(json.loads(trace)):continue
                 messages.extend([dict(role='user',content=q),dict(role='assistant',content=a,calls=calls)])
         return messages+[dict(role='user',content=text)]
 
@@ -306,6 +323,7 @@ class Broker:
     def __init__(self, store, admin, pi, edge_key=None):
         self.store,self.admin,self.pi=store,admin,pi
         self.busy=set()
+        self.flow=store.flow=Federation(self)
         self.connections=0
         self.sessions={}
         self.edge_key=edge_key
@@ -378,8 +396,8 @@ class Broker:
             while True:
                 self.store.grant(k)
                 req=json.loads(await asyncio.wait_for(r.readline(),10))
-                if not isinstance(req,dict) or set(req)-{'receipt','wait'}:raise ValueError()
-                action=dict(op='work',key=k,compact=True,receipt=req.get('receipt'))
+                if not isinstance(req,dict) or set(req)-{'receipt','wait','node'}:raise ValueError()
+                action=dict(op='work',key=k,compact=True,receipt=req.get('receipt'),node=req.get('node') is True)
                 result=self.store.manage(action)
                 if req.get('wait') is True and not req.get('receipt') and not result['task']:
                     event=asyncio.Event()
@@ -396,7 +414,7 @@ class Broker:
         finally:
             self.store.kernel.disconnected(k,pending)
 
-    async def edge_loop(self,r,w,send):
+    async def edge_loop(self,r,w,send,node=False):
         kernel=self.store.kernel
         if self.edge_writer:self.edge_writer.close()
         self.edge_writer=w
@@ -412,7 +430,7 @@ class Broker:
                     keys=keys[pos:]+keys[:pos]
                 task=None
                 for k in keys:
-                    task=kernel.work(k,'x3')
+                    task=(self.flow.packet(k,'x3') if node else None) or kernel.work(k,'x3')
                     if task:
                         last=k
                         task.update(scope=scopes[k])
@@ -423,7 +441,8 @@ class Broker:
                 if sensing and isinstance(reply,dict):self.store.edge_events(sensing,reply.get('events'))
                 if task and last in [row[0] for row in self.store.db.execute('SELECT k FROM controls WHERE fleet=1')]:
                     if not isinstance(reply,dict) or reply.get('ticket')!=task['ticket']:raise ValueError()
-                    kernel.work(last,'x3',reply)
+                    if task['kind']=='pi':self.flow.packet(last,'x3',reply)
+                    else:kernel.work(last,'x3',reply)
                     for client in tuple(self.sessions.get(last,())):
                         if not client.is_closing() and client.transport.get_write_buffer_size()<65536:
                             data=dict(self.store.state(last),kernel=kernel.snapshot(last))
@@ -526,11 +545,23 @@ class Broker:
             if 'edge' in m:
                 if self.edge_key and secrets.compare_digest(self.edge_key,m['edge']):
                     self.store.kernel.compact_edge=m.get('compact') is True
-                    await self.edge_loop(r,w,send)
+                    await self.edge_loop(r,w,send,m.get('node') is True)
                 return
             if 'admin' in m:
                 if not secrets.compare_digest(self.admin,m['admin']):
                     raise PermissionError()
+                if m.get('op')=='follow':
+                    k=m['key']
+                    self.store.grant(k)
+                    self.sessions.setdefault(k,set()).add(w)
+                    await send(snapshot())
+                    while True:
+                        try:
+                            await asyncio.wait_for(r.read(1),10)
+                            return
+                        except asyncio.TimeoutError:
+                            self.store.grant(k)
+                            await send(snapshot())
                 try:
                     result=self.store.manage(m)
                 except (ValueError,KeyError,TypeError,AttributeError):
@@ -544,11 +575,14 @@ class Broker:
                     await self.pi.request(m['key'],dict(type='purge'))
                     for peer in tuple(self.sessions.get(m['key'],())):
                         peer.close()
+                if m['op']=='center' and m['action']['op']!='list':self.flow.publish(m['key'])
                 await send(result)
                 return
             k=digest(m['token'])
             self.store.grant(k)
             self.sessions.setdefault(k,set()).add(w)
+            if m.get('node') is True:self.flow.phone[k]=w
+            stream_id=None
             await send(snapshot())
             while True:
                 raw=await asyncio.wait_for(r.readline(),60 if chat and not chat.done() else 35)
@@ -583,6 +617,14 @@ class Broker:
                         finally:
                             self.busy.discard(k)
                         continue
+                    if t=='pi':
+                        if self.flow.phone.get(k) is w:self.flow.packet(k,'phone',m)
+                        continue
+                    if t=='text' and self.flow.enabled(k) and self.flow.phone.get(k) is w:
+                        stream_id=m.get('turn') or secrets.token_hex(16)
+                        added=self.flow.submit(k,dict(nonce=stream_id,text=m['text'],owner=m.get('owner','phone')),'phone',w)
+                        if not added:await send(dict(type='assistant.completed',turn=stream_id))
+                        continue
                     if t=='text':
                         if k in self.busy or len(self.busy)>=6:
                             raise ValueError()
@@ -591,6 +633,7 @@ class Broker:
                         chat=asyncio.create_task(answer(m['text'],messages,str(m.get('turn',''))[:48],self.store.generation(k)))
                         continue
                     if t=='interrupt':
+                        if stream_id:self.flow.cancel(k,stream_id)
                         if chat and not chat.done():
                             chat.cancel()
                             await asyncio.gather(chat,return_exceptions=True)
@@ -604,7 +647,10 @@ class Broker:
                             await send(dict(type='observe.skipped'))
                         continue
                     if t=='kernel':
-                        kernel.act(k,m,'phone')
+                        if m['op']=='talk':self.flow.submit(k,m,'phone')
+                        elif m['op']=='halt':self.flow.cancel(k,m['id'])
+                        else:kernel.act(k,m,'phone')
+                        self.flow.publish(k)
                     elif t=='device':
                         task=kernel.work(k,'phone',m.get('receipt'))
                         if task:await send(dict(type='work',**task))
@@ -623,6 +669,7 @@ class Broker:
                 chat.cancel()
                 await asyncio.gather(chat,return_exceptions=True)
                 self.busy.discard(k)
+            if self.flow.phone.get(k) is w:self.flow.phone.pop(k,None)
             if k in self.sessions:
                 self.sessions[k].discard(w)
                 if not self.sessions[k]:

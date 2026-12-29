@@ -86,7 +86,7 @@ for name in jarvis-edge jarvis-hub-boot; do
 done
 test -r "$HOME/.jarvis-week1/state/release"
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/install_ops.sh" "$tmp/system_ops.py" "$tmp/system_metrics.py" "$tmp/x3_accel.py" "$tmp/qilo-x3.socket" "$tmp/qilo-x3@.service" "$tmp/config" "$tmp/fleet.py" "$tmp/edge_worker.py" "$tmp/unit" "$tmp/hub" "$tmp/boot"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/pi_worker.py" "$tmp/native-pi.js" "$tmp/_quickjs.abi3.so" "$tmp/QuickJS-LICENSE" "$tmp/install_ops.sh" "$tmp/system_ops.py" "$tmp/system_metrics.py" "$tmp/x3_accel.py" "$tmp/qilo-x3.socket" "$tmp/qilo-x3@.service" "$tmp/config" "$tmp/fleet.py" "$tmp/edge_worker.py" "$tmp/unit" "$tmp/hub" "$tmp/boot"; rmdir "$tmp"' EXIT
 tar --no-same-owner -xf - -C "$tmp"
 sudo -n install -d -m755 "$d"
 sudo -n touch "$d/.jarvis-edge"
@@ -100,6 +100,7 @@ if test -f /opt/ros/humble/setup.bash && test -c /dev/bpu; then
  sudo -n install -m644 "$tmp/x3_accel.py" "$d/x3_accel.py"
 fi
 sudo -n install -m644 "$tmp/fleet.py" "$d/fleet.py"
+for p in _quickjs.abi3.so QuickJS-LICENSE pi_worker.py native-pi.js; do sudo -n install -m644 "$tmp/$p" "$d/$p"; done
 sudo -n install -m644 "$tmp/edge_worker.py" "$d/edge_worker.py"
 sudo -n install -m644 "$tmp/boot" "$d/hub-boot.sh"
 sudo -n install -m644 "$tmp/unit" /etc/systemd/system/jarvis-edge.service
@@ -116,16 +117,32 @@ systemctl is-active jarvis-edge jarvis-hub-boot
 systemctl is-enabled jarvis-edge jarvis-hub-boot
 """
 
+def js_runtime():
+    """Keep the ARM64 VM private to the isolated Qilo installation."""
+    import hashlib,zipfile,io,urllib.request
+    name='quickjs_ng-0.18.0.2-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl'
+    cached=Path(os.environ.get('QILO_WHEEL_CACHE',str(STATE)))/name
+    if cached.is_file():raw=cached.read_bytes()
+    else:
+        with urllib.request.urlopen('https://pypi.org/pypi/quickjs-ng/0.18.0.2/json',timeout=18) as r:
+            url=next(u['url'] for u in json.load(r)['urls'] if u['filename']==name)
+        if not url.startswith('https://files.pythonhosted.org/'):raise ValueError()
+        with urllib.request.urlopen(url,timeout=40) as r:raw=r.read(4000000)
+    if hashlib.sha256(raw).hexdigest()!='a81c102d6f59e715b6119c76b41a0bd26f9d506b9438e19c5f96125cd28beacf':raise ValueError()
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        return {'_quickjs.abi3.so':z.read('_quickjs.abi3.so'),
+                'QuickJS-LICENSE':b'\n'.join(z.read(p) for p in z.namelist() if '/licenses/' in p)}
+
 def main():
     target=json.loads((STATE/'endpoints.json').read_text('utf-8-sig'))['x3']
     if not re.fullmatch('[a-z_][a-z0-9_-]*@[0-9.]+',target):raise ValueError()
     address=str(ipaddress.IPv4Address(host().split('@')[-1]))
     config=dict(address=address,pin=fingerprint(),key=EDGE.read_text().strip())
     if len(config['key'])<48:raise ValueError()
-    data=archive({**{name:Path(__file__).with_name(name).read_bytes().replace(b'\r\n',b'\n') for name in ('install_ops.sh','system_ops.py','system_metrics.py')},
+    data=archive({**js_runtime(),**{name:Path(__file__).with_name(name).read_bytes().replace(b'\r\n',b'\n') for name in ('install_ops.sh','system_ops.py','system_metrics.py')},
                   'config':json.dumps(config).encode(),'unit':UNIT.encode(),
                   'boot':BOOT.encode(),'hub':HUB.replace('BOARDUSER',target.split('@')[0]).encode(),
-                  **{name:Path(__file__).with_name(name).read_bytes() for name in ('fleet.py','qilo-x3.socket','qilo-x3@.service','x3_accel.py')},
+                  **{name:Path(__file__).with_name(name).read_bytes() for name in ('pi_worker.py','native-pi.js','fleet.py','qilo-x3.socket','qilo-x3@.service','x3_accel.py')},
                   'edge_worker.py':Path(__file__).with_name('edge_worker.py').read_bytes()})
     if os.getenv('JARVIS_BOARD_LOGIN',target)!=target:raise ValueError()
     subprocess.run(DIRECT_SSH+['-o','NumberOfPasswordPrompts=1',target,INSTALL],

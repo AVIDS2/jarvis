@@ -195,6 +195,8 @@ class Kernel:
         self.db.execute('DELETE FROM operations WHERE k=? AND rowid NOT IN (SELECT rowid FROM operations WHERE k=? ORDER BY rowid DESC LIMIT 120)',(k,k))
 
     def save(self,k,job):
+        if self.store.flow and job.get('logged')!=job['state']:
+            self.store.flow.changed(k)
         if job['state'] in fleet.FINAL:
             job.pop('blob',None)
             job.pop('prior',None)
@@ -264,7 +266,7 @@ class Kernel:
         edge=self.connected() and bool(REMOTE.intersection(self.allowed(k)))
         schedule=self.db.execute('SELECT due FROM routines WHERE k=?',(k,)).fetchone()
         watches=[row[0] for row in self.db.execute('SELECT arg FROM watches WHERE k=?',(k,))]
-        return dict(permissions=self.permissions(k),watches=watches,nextWeekly=schedule[0] if schedule else None,edge=edge,plugins=self.catalog(k),jobs=[self.view(j) for j in sorted(self.jobs(k),key=lambda j:j['state'] not in ACTIVE)[:16]],
+        return dict(flow=self.store.flow.view(k) if self.store.flow else None,permissions=self.permissions(k),watches=watches,nextWeekly=schedule[0] if schedule else None,edge=edge,plugins=self.catalog(k),jobs=[self.view(j) for j in sorted(self.jobs(k),key=lambda j:j['state'] not in ACTIVE)[:16]],
                     online=['vps']+[s for s in ('pc','phone','x3') if (edge if s=='x3' and self.edge_seen else now-self.online.get((k,s),0)<(14 if s=='pc' else 35))])
 
     def submit(self,k,m,origin):
@@ -345,6 +347,7 @@ class Kernel:
         job['logged']=job['state']
         if self.wake and ('x3' in selected or 'vps' in selected):self.wake()
         self.db.execute('INSERT INTO jobs VALUES(?,?,?,?)',(k,job['id'],nonce,json.dumps(job,ensure_ascii=False)))
+        if self.store.flow:self.store.flow.changed(k)
         for old in [j for j in jobs if j['state'] not in ACTIVE][15:]:
             self.db.execute('DELETE FROM jobs WHERE k=? AND id=?',(k,old['id']))
         return job

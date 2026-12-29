@@ -24,10 +24,14 @@ with zipfile.ZipFile(apk) as z:
     if z.testzip() or 'classes.dex' not in z.namelist():
         raise ValueError("Invalid APK")
     expected = {'assets/'+p.relative_to(dist).as_posix():p for p in dist.rglob('*') if p.is_file()}
+    expected['assets/native-pi.js']=root/'mesh/native-pi.js'
     if set(expected) != {n for n in z.namelist() if n.startswith('assets/')}:
         raise ValueError("Unexpected Android assets")
     for name,path in expected.items():
-        if 'vendor/' in name or z.read(name)!=path.read_bytes():
+        source=path.read_bytes()
+        if name=='assets/index.html':
+            source=source.decode('utf-8-sig').replace('</head>','<script src="./native-pi.js"></script></head>').encode()
+        if 'vendor/' in name or z.read(name)!=source:
             raise ValueError("Non-public asset or desktop mismatch: "+name)
     if z.read('assets/character-scene.js').replace(b'\r\n',b'\n')!=(root/'distribution/scene.js').read_bytes().replace(b'\r\n',b'\n'):
         raise ValueError("Unexpected visualizer")
@@ -37,7 +41,7 @@ with zipfile.ZipFile(resources) as src, zipfile.ZipFile(mesh,'w',zipfile.ZIP_DEF
             z.writestr(name,src.read(name))
 with zipfile.ZipFile(mesh) as z:
     if z.testzip() or not all('jarvis/'+f in z.namelist() for f in (
-            'distribution/SILERO-LICENSE','mesh/kernel.py','mesh/fleet.py','mesh/system_ops.py','mesh/system_metrics.py','mesh/install_ops.sh','mesh/qilo-x3.socket','mesh/qilo-x3@.service','mesh/x3_accel.py','mesh/code_agent.py','mesh/library_store.py','mesh/android/Drive.java','mesh/WORKSPACE.md','mesh/terminal.py','mesh/install_edge.py','mesh/edge_worker.py','mesh/android/Home.java','mesh/android/VoiceModels.java','mesh/memory_sync.py',
+            'distribution/SILERO-LICENSE','mesh/federation.py','mesh/native-pi.js','mesh/pi-host.cjs','mesh/pi_worker.py','mesh/kernel.py','mesh/fleet.py','mesh/system_ops.py','mesh/system_metrics.py','mesh/install_ops.sh','mesh/qilo-x3.socket','mesh/qilo-x3@.service','mesh/x3_accel.py','mesh/code_agent.py','mesh/library_store.py','mesh/android/Drive.java','mesh/WORKSPACE.md','mesh/terminal.py','mesh/install_edge.py','mesh/edge_worker.py','mesh/android/Home.java','mesh/android/VoiceModels.java','mesh/memory_sync.py',
             'agent-bridge/model-hub.mjs','agent-bridge/portable-tools.mjs','auto-mobile.ps1')):
         raise ValueError("Incomplete mesh source")
 browser=out/(prefix+'-Browser.zip')

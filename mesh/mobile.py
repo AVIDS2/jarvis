@@ -197,8 +197,8 @@ class Page(BaseHTTPRequestHandler):
                 if not terminal.coding.acquire(blocking=False):
                     return self.page('<p>正在执行编程任务，请完成后重试。</p><a href="/">返回</a>')
                 try:
-                    self.page('<h2>正在重启本机网关</h2><p>短暂断开后，已配对的设备会自动重连。请稍后刷新设备中心。</p><a href="/">查看连接</a>')
                     restart_requested.set()
+                    self.page('<h2>正在重启本机网关</h2><p>短暂断开后，已配对的设备会自动重连。请稍后刷新设备中心。</p><a href="/">查看连接</a>')
                 finally:
                     terminal.coding.release()
             return

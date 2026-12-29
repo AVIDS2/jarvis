@@ -13,6 +13,7 @@ import hashlib
 import threading
 import code_agent
 import fleet
+import pi_worker
 from launch import STATE, DIRECT_SSH, direct
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -121,6 +122,10 @@ def poll(d,link,wait=False):
     if link.key!=k:raise ValueError()
     task=link.work(wait=wait)
     if not task:return False
+    if task['kind']=='pi':
+        if task.get('scope')!=fleet.sha(('vault:'+k).encode()):raise ValueError()
+        link.work(pi_worker.process(task))
+        return True
     if task['kind'] in fleet.CATALOG:
         if task.get('scope')!=fleet.sha(('vault:'+k).encode()):raise ValueError()
         if task['kind']=='release':task['owner']=k
@@ -177,9 +182,27 @@ def request(action):
     response.update(project=code_agent.project(k))
     return dict(response,devices=labels,device=label)
 
+def follow(label):
+    # Read-only stream, scoped to a locally registered pairing. No bearer reaches the renderer.
+    key=devices()[label]['cloud']
+    with continuity.dial() as sock:
+        sock.settimeout(24)
+        sock.sendall(json.dumps(dict(admin=continuity.ADMIN.read_text().strip(),op='follow',key=key)).encode()+b'\n')
+        with sock.makefile('rb') as f:
+            while True:
+                raw=f.readline(524288)
+                if not raw:return
+                event=json.loads(raw)
+                if event.get('type')=='revoked':return
+                if 'kernel' in event:
+                    print(json.dumps(event['kernel'],ensure_ascii=False,separators=(',',':')),flush=True)
+
 if __name__=='__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     try:
+        if len(sys.argv)>1 and sys.argv[1]=='follow':
+            follow(json.loads(sys.stdin.buffer.readline(1024)))
+            sys.exit(0)
         if len(sys.argv)>1 and sys.argv[1]=='agent':
             import secrets
             kind=sys.argv[2]
@@ -194,7 +217,7 @@ if __name__=='__main__':
                     time.sleep(1.2)
                     result=next(j for j in request(dict(op='list'))['kernel']['jobs'] if j['id']==result['id'])
         else:
-            result=request(json.loads(sys.stdin.buffer.readline(4096)))
+            result=request(json.loads(sys.stdin.buffer.readline(8192)))
         print(json.dumps(result,ensure_ascii=False))
     except code_agent.ProjectError as exc:
         print(json.dumps(dict(error=str(exc))))

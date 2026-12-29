@@ -93,6 +93,13 @@ public class Home extends Activity {
     }
     protected void onDestroy(){local.close();if(Link.screen==this)Link.screen=null;web.destroy();super.onDestroy();}
     public void onBackPressed(){if(preview!=null)closeCamera();else super.onBackPressed();}
+    void piFrame(String data){
+        runOnUiThread(()->{
+            if(isDestroyed())return;
+            web.evaluateJavascript("(async p=>{let result;try{result=await qiloStep(p.frame)}catch{result={type:'failed'}}"+
+                "window.device.action('send',JSON.stringify({type:'pi',ticket:p.ticket,result}))})(JSON.parse("+JSONObject.quote(data)+"))",null);
+        });
+    }
     void event(String data){
         runOnUiThread(()->{
             if(isDestroyed())return;

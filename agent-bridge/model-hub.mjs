@@ -173,9 +173,25 @@ async function stream(profile,messages,emit,signal,probe,context={}){
         type:"toolCall",id,name,arguments:job.arg?{arg:job.arg}:{}
       }]});
       history.push({role:"toolResult",toolCallId:id,toolName:name,isError:job.state==="failed",
-        content:[{type:"text",text:JSON.stringify({state:job.state})}],timestamp:Date.now()});
+        content:[{type:"text",text:JSON.stringify({state:job.state,result:job.result})}],timestamp:Date.now()});
     }
     history.push(asMessage(m));
+  }
+  if(service&&context.type==="step"){
+    // Credentials, profiles and conversation history never travel to the device runtime.
+    const result=streamSimple(model,{messages:history.concat(context.trail),systemPrompt:system,
+      tools:context.final?undefined:toolsFor(context)},
+      {apiKey,signal,...(profile.provider==="custom"?{fetch:publicFetch}:{}),reasoning:"off",maxTokens:768,maxRetries:0});
+    for await(const event of result){
+      if(event.type==="error")throw Error("model");
+      if(event.type==="text_delta")emit({delta:event.delta});
+    }
+    const msg=await result.result();
+    if(!["stop","toolUse"].includes(msg.stopReason))throw Error("incomplete");
+    const content=msg.content.flatMap(item=>item.type==="text"?[{type:"text",text:item.text}]:
+      item.type==="toolCall"?[{type:"toolCall",name:item.name,arguments:item.arguments,id:item.id}]:[]);
+    return {role:"assistant",content,stopReason:msg.stopReason,api:model.api,model:model.id,
+      provider:model.provider,usage:msg.usage,timestamp:msg.timestamp};
   }
   if(context.invoke&&Array.isArray(context.plugins)&&!probe){
     return runPortableAgent({history,system,model,context,emit,signal,
@@ -216,6 +232,7 @@ export async function run(scope,m,emit,signal){
   if(service&&m.type==="ready")return {};
   if(m.type==="purge"){if(existsSync(location(scope)))unlinkSync(location(scope));return {};}
   const profile=read(scope);
+  if(service&&m.type==="step")return stream(profile,m.messages,emit,signal,false,m);
   if(m.type==="chat"||(!service&&m.type==="coding"))return {answer:await stream(profile,m.messages,emit,signal,false,m)};
   if(m.type==="models")return describe(profile);
   const p=catalog.find(x=>x.id===m.provider);

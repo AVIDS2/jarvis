@@ -27,7 +27,14 @@ try {
   Invoke-BuildStep "$jdk\keytool.exe" -genkeypair -keystore $sign -alias jarvis -keyalg RSA -keysize 3072 -validity 9000 "-storepass:env" JARVIS_SIGN "-keypass:env" JARVIS_SIGN -dname "CN=Jarvis Android,OU=Mobile,O=AVIDS2"
  }
  $env:JARVIS_SIGN=[System.Net.NetworkCredential]::new('',(Import-Clixml $pass)).Password
- Invoke-BuildStep "$bt\aapt.exe" package -f -M AndroidManifest.xml -S res -A $Renderer -I $android -F "$Out\base.apk"
+ $assets=Join-Path $Out "renderer-$([guid]::NewGuid().ToString('N'))"
+ Copy-Item -LiteralPath $Renderer -Destination $assets -Recurse
+ Copy-Item "..\native-pi.js" "$assets\native-pi.js"
+ $index=Join-Path $assets "index.html"
+ $html=[IO.File]::ReadAllText($index)
+ if(!$html.Contains('</head>')){throw 'Missing WebView document head'}
+ [IO.File]::WriteAllText($index,$html.Replace('</head>','<script src="./native-pi.js"></script></head>'),[Text.UTF8Encoding]::new($false))
+ Invoke-BuildStep "$bt\aapt.exe" package -f -M AndroidManifest.xml -S res -A $assets -I $android -F "$Out\base.apk"
  Invoke-BuildStep "$jdk\javac.exe" -encoding UTF-8 -source 8 -target 8 -classpath "$android;$Out\core.jar;$Out\classes.jar;$Out\bzip.jar;$cache\kotlin.jar" -d "$Out\classes" Home.java AppAction.java Inputs.java Notices.java ScreenHelp.java Drive.java Link.java Boot.java LocalSpeech.java SpeechApi.java VoiceModels.java TurnGate.java EchoMatcher.java
  Invoke-BuildStep "$jdk\jar.exe" cf "$Out\code.jar" -C "$Out\classes" .
  Invoke-BuildStep "$Sdk\build-tools\36.1.0\d8.bat" --min-api 26 --lib $android --output "$Out\dex" "$Out\code.jar" "$Out\core.jar" "$Out\classes.jar" "$Out\bzip.jar" "$cache\kotlin.jar"

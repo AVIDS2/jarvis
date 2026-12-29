@@ -14,6 +14,7 @@ import time
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import fleet
+import pi_worker
 
 ZONE=dt.timezone(dt.timedelta(hours=8))
 LABEL={'progresslog':'进展','blocker':'阻碍','planlog':'计划','clip':'资料','expense':'支出'}
@@ -166,7 +167,7 @@ def run():
     while True:
         try:
             with connect(config) as sock, sock.makefile('rb') as stream:
-                sock.sendall(json.dumps({'edge':config['key'],'compact':True}).encode()+b'\n')
+                sock.sendall(json.dumps({'edge':config['key'],'compact':True,'node':pi_worker.available()}).encode()+b'\n')
                 keep=None
                 while True:
                     msg=json.loads(stream.readline(65536))
@@ -187,7 +188,8 @@ def run():
                     if task:
                         if task['scope'] not in keep:raise ValueError()
                         try:
-                            if task['kind'] in fleet.CATALOG:reply=fleet.execute(task,Path('exchange'),'x3')
+                            if task['kind']=='pi':reply=pi_worker.process(task)
+                            elif task['kind'] in fleet.CATALOG:reply=fleet.execute(task,Path('exchange'),'x3')
                             else:reply=dict(ticket=task['ticket'],text=vault.execute(task),ok=True)
                         except (ValueError,KeyError,OverflowError,sqlite3.Error,OSError):
                             reply=dict(ticket=task['ticket'],text='请检查输入格式、记录编号或资料库容量',ok=False)

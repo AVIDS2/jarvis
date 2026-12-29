@@ -78,7 +78,7 @@ class Edge(unittest.TestCase):
         self.dispatch()
         reply=self.store.messages(self.owner,'接下来记进展')[-2]
         self.assertEqual(reply['content'],'请确认')
-        self.assertEqual(reply['calls'],[dict(id=j['id'],kind='expense',arg='5.40 交通',state='done')])
+        self.assertEqual(reply['calls'],[dict(id=j['id'],kind='expense',arg='5.40 交通',state='done',result=self.k.jobs(self.owner)[0]['result'])])
         self.k.act(self.owner,dict(op='toggle',kind='expense',enabled=False),'phone')
         self.assertNotIn('交通',str(self.store.messages(self.owner,'你好')))
 
