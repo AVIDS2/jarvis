@@ -4,7 +4,7 @@ import hashlib, os, shutil, subprocess, sys, tempfile, zipfile
 here=Path(__file__).resolve().parent
 root=here.parent
 out=Path(sys.argv[1]).resolve()
-exe=out/"Qilo-0.9.0-Windows-x64.exe"
+exe=out/"Qilo-0.9.1-Windows-x64.exe"
 compiler=Path(os.environ["WINDIR"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 def compile_app(dest,*options):
     subprocess.run([str(compiler),"/nologo","/platform:x64","/target:winexe","/optimize",
@@ -17,7 +17,7 @@ def verified(file,digest):
 with tempfile.TemporaryDirectory(dir=out) as tmp:
     work=Path(tmp)
     archive=work/"base.zip"
-    shutil.copyfile(out/"Jarvis-0.9.0-Resources.zip",archive)
+    shutil.copyfile(out/"Qilo-0.9.1-Resources.zip",archive)
     compile_app(work/"Qilo.exe")
     for file in ("package-lock.json","package.json"):
         shutil.copyfile(root/"agent-bridge"/file,work/file)

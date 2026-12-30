@@ -35,7 +35,7 @@ final class Inputs {
         if(home.isDestroyed())return;
         final String text=cut(value);
         if(text.isEmpty()){home.info("没有可分享的内容，已略过敏感或空白文字");return;}
-        new AlertDialog.Builder(home).setTitle("添加到随身情境？").setMessage(text+"\n\n会发送至已配对的 VPS，保存至多七天。")
+        new AlertDialog.Builder(home).setTitle("添加到随身情境？").setMessage(text+"\n\n会发送至已配对的随身服务，保存至多七天。")
             .setNegativeButton("取消",null).setPositiveButton("添加",(d,w)->{
                 if(!send(home.prefs,source,text))home.info("请先连接随身服务并开启共享记忆");
             }).show();
@@ -132,7 +132,7 @@ final class Inputs {
         }
         group.addView(input);
         new AlertDialog.Builder(home).setTitle("通知来源白名单").setView(group)
-            .setMessage("勾选常用应用，其他应用填写包名并用逗号分隔。仅转发新通知的标题和可见文字至已配对 VPS。隐藏内容无法读取。可能含私人消息，请慎选。敏感过滤不能保证完全识别。")
+            .setMessage("勾选常用应用，其他应用填写包名并用逗号分隔。仅转发新通知的标题和可见文字至已配对的随身服务。隐藏内容无法读取。可能含私人消息，请慎选。敏感过滤不能保证完全识别。")
             .setNegativeButton("取消",null).setNeutralButton("全部关闭",(d,w)->home.prefs.edit().remove("noticeApps").apply())
             .setPositiveButton("保存并管理授权",(d,w)->{
                 String s=input.getText().toString().trim().replace(" ","").replace("，",",");

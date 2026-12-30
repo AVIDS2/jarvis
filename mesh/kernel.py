@@ -55,7 +55,7 @@ PRIVATE=ARCHIVE|{'app','routine','context','library','proactive','note','timer',
 WRITE={'app','routine','code','autoweek','progresslog','blocker','planlog','clip','erase','expense','handoff','note','timer','focus','inbox'}
 REMOTE=ARCHIVE|{'code','pc','workspace','x3','inbox'}
 ACTIVE=('queued','running','confirm')
-TERMINALS={'pc':'电脑','x3':'X3','phone':'手机','vps':'VPS'}
+TERMINALS={'pc':'电脑','x3':'开发板','phone':'手机','vps':'服务器'}
 CATALOG.update(fleet.CATALOG)
 WRITE.update(fleet.WRITE)
 PRIVATE.update(fleet.CATALOG)
@@ -160,10 +160,25 @@ class Kernel:
         if 'restarts' not in {row[1] for row in self.db.execute('PRAGMA table_info(watches)')}:
             self.db.execute('ALTER TABLE watches ADD COLUMN restarts INTEGER DEFAULT 0')
         self.online={}
-        self.edge_seen=0
+        # An authenticated edge worker is optional. Keep enrollment separate
+        # from liveness so an outage cannot silently reroute a queued job.
+        self.db.execute('CREATE TABLE IF NOT EXISTS enrolled_workers(site TEXT PRIMARY KEY)')
+        self.edge_seen=-100.0 if self.db.execute("SELECT 1 FROM enrolled_workers WHERE site='x3'").fetchone() else 0
         self.wake=None
         self.compact_edge=False
         self.compact_pc=set()
+        self.bridged=set()
+
+    def register_edge(self):
+        if not self.edge_seen:
+            with self.db:
+                self.db.execute("INSERT OR IGNORE INTO enrolled_workers VALUES('x3')")
+            self.edge_seen=-100.0
+
+    def terminals(self,k):
+        # A portable pairing is issued by a desktop to a handset on this service.
+        row=self.db.execute('SELECT fleet FROM controls WHERE k=?',(k,)).fetchone()
+        return ['phone','pc','vps']+(['x3'] if (self.edge_seen or k in self.bridged) and row and row[0] else [])
 
     def configure(self,k,fleet):
         self.db.execute('INSERT OR IGNORE INTO controls VALUES(?,?,?)',(k,int(fleet is True),'["phone"]'))
@@ -173,7 +188,12 @@ class Kernel:
         row=self.db.execute('SELECT * FROM controls WHERE k=?',(k,)).fetchone()
         disabled=json.loads(row['disabled']) if row else ['phone']
         items=[]
+        edge='x3' in self.terminals(k)
         for key,(name,sites,hint) in CATALOG.items():
+            if not edge:
+                if key in ARCHIVE or sites=='x3':continue
+                sites=' '.join(s for s in sites.split() if s!='x3')
+                hint=hint.replace('x3|find|文件名关键词','pc|find|文件名关键词').replace('x3|ros','vps|disk').replace('x3 或 vps','vps').replace('、x3、','、').replace('x3|restart','vps|restart').replace('、ros、bpu','').replace('accelerator 是 X3 图片分类与 ROS 自检入口，','')
             locked=(key in REMOTE and not (row and row['fleet'])) or (key in PRIVATE and not g['shared'])
             if key in ('context','routine') and 'proactive' in disabled:locked=True
             if key=='autoweek' and 'handoff' in disabled:locked=True
@@ -222,7 +242,7 @@ class Kernel:
     def permissions(self,k):
         if 'service' not in self.allowed(k):return []
         return [dict(r) for r in self.db.execute(
-            'SELECT site,alias,unit,level,locked,seen FROM permissions WHERE k=? ORDER BY site,alias',(k,))]
+            'SELECT site,alias,unit,level,locked,seen FROM permissions WHERE k=? ORDER BY site,alias',(k,)) if r['site'] in self.terminals(k)]
 
     def access(self,k,arg):
         site,verb,alias=arg.split('|')
@@ -272,11 +292,11 @@ class Kernel:
     def snapshot(self,k):
         self.tick(k)
         now=time.time()
-        edge=self.connected() and bool(REMOTE.intersection(self.allowed(k)))
+        edge=self.connected() and 'x3' in self.terminals(k)
         schedule=self.db.execute('SELECT due FROM routines WHERE k=?',(k,)).fetchone()
         watches=[row[0] for row in self.db.execute('SELECT arg FROM watches WHERE k=?',(k,))]
-        return dict(initiative=self.store.initiative.view(k) if getattr(self.store,'initiative',None) else None,flow=self.store.flow.view(k) if self.store.flow else None,permissions=self.permissions(k),watches=watches,nextWeekly=schedule[0] if schedule else None,edge=edge,plugins=self.catalog(k),jobs=[self.view(j) for j in sorted(self.jobs(k),key=lambda j:j['state'] not in ACTIVE)[:16]],
-                    online=['vps']+[s for s in ('pc','phone','x3') if (edge if s=='x3' and self.edge_seen else now-self.online.get((k,s),0)<(14 if s=='pc' else 35))])
+        return dict(terminals=self.terminals(k),initiative=self.store.initiative.view(k) if getattr(self.store,'initiative',None) else None,flow=self.store.flow.view(k) if self.store.flow else None,permissions=self.permissions(k),watches=watches,nextWeekly=schedule[0] if schedule else None,edge=edge,plugins=self.catalog(k),jobs=[self.view(j) for j in sorted(self.jobs(k),key=lambda j:j['state'] not in ACTIVE)[:16]],
+                    online=['vps']+[s for s in ('pc','phone','x3') if s in self.terminals(k) and (edge if s=='x3' and self.edge_seen else now-self.online.get((k,s),0)<(14 if s=='pc' else 35))])
 
     def submit(self,k,m,origin,delegate=None):
         if delegate and not self.can_delegate(k,delegate,m["kind"]):raise ValueError()
@@ -467,7 +487,7 @@ class Kernel:
                 key=m['kind']
                 if key=='app' and origin!='phone':raise ValueError()
                 if type(m['enabled']) is not bool:raise ValueError()
-                plugin=next(i for i in self.catalog(k) if i['key']==key) if key in CATALOG else None
+                plugin=next((i for i in self.catalog(k) if i['key']==key),None)
                 if not plugin or plugin['locked'] or key=='phone' and origin!='phone':raise ValueError()
                 self.configure(k,False)
                 disabled=set(json.loads(self.db.execute('SELECT disabled FROM controls WHERE k=?',(k,)).fetchone()[0]))
@@ -574,7 +594,7 @@ class Kernel:
         self.tick(k)
         observer=getattr(self.store,'initiative',None)
         if observer and receipt:observer.telemetry(k,worker,receipt)
-        sites=('pc','x3') if worker=='pc' and not self.edge_seen else (worker,)
+        sites=('pc','x3') if worker=='pc' and k in self.bridged and not self.edge_seen else (worker,)
         with self.db:
             # A large transfer must yield between blocks to interactive checks and commands.
             for j in sorted(reversed(self.jobs(k)),key=lambda job:job['kind']=='transfer'):

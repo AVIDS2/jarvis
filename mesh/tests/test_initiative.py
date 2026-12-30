@@ -38,6 +38,7 @@ class Scenario(unittest.IsolatedAsyncioTestCase):
         if self.k in self.b.flow.runners:await self.b.flow.runners[self.k]
         return self.a.view(self.k)
     async def test_four_sources_and_event(self):
+        self.s.kernel.register_edge()
         self.assertIsNone(self.s.kernel.work(self.k,'pc'))
         self.s.kernel.act(self.k,dict(op='toggle',kind='phone',enabled=True),'phone')
         self.cmd(**self.start)

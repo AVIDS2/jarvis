@@ -60,7 +60,7 @@ sealed class Welcome : Form {
         Font=M3.Font(14);AutoScaleMode=AutoScaleMode.None;DoubleBuffered=true;
         ClientSize=new Size(662,478);BackColor=M3.Paper;
         Line(78,29,104,30,17,"栖络 Qilo",true);
-        Line(166,34,120,24,12,"0.9.0   ·   Windows");
+        Line(166,34,120,24,12,"0.9.1   ·   Windows");
         heading=Line(37,77,365,48,31,"安装栖络",true);
         detail=Line(40,135,383,53,15,extra?"同时安装高级语音组件，需要 Git 和 uv。":"先用文字开始对话。语音、记忆和手机连接可在\n「设置 → 存储」按需添加。");
         label=Line(53,215,544,27,15,"安装位置",true,true);

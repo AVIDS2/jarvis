@@ -41,7 +41,7 @@ try {
  Push-Location "$Out\dex"
  try { Invoke-BuildStep "$bt\aapt.exe" add "$Out\base.apk" classes.dex @libs } finally {Pop-Location}
  Invoke-BuildStep "$bt\zipalign.exe" -f 4 "$Out\base.apk" "$Out\aligned.apk"
- $apk="$Out\Jarvis-0.9.0-Android.apk"
+ $apk="$Out\Qilo-0.9.1-Android.apk"
  Invoke-BuildStep "$bt\apksigner.bat" sign --ks $sign --ks-pass env:JARVIS_SIGN --out $apk "$Out\aligned.apk"
  Invoke-BuildStep "$bt\apksigner.bat" verify --verbose $apk
 } finally {Remove-Item Env:JARVIS_SIGN -ErrorAction SilentlyContinue;Pop-Location}

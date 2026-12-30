@@ -177,7 +177,11 @@ public class Link extends Service {
                 devices.put(new JSONObject().put("name","随身服务").put("online",backup!=null));
                 JSONObject center=backup!=null?backup.optJSONObject("kernel"):null;
                 boolean edge=center!=null&&center.optBoolean("edge");
-                devices.put(new JSONObject().put("name",edge?"X3 · 直连":"RDK X3").put("online",edge||s.optBoolean("board")));
+                boolean board=edge||s.optBoolean("board");
+                JSONArray sites=center==null?null:center.optJSONArray("terminals");
+                boolean registered=false;
+                for(int i=0;sites!=null&&i<sites.length();i++) registered|="x3".equals(sites.optString(i));
+                if(board||registered) devices.put(new JSONObject().put("name","开发板").put("online",board));
                 devices.put(new JSONObject().put("name","Android").put("online",true));
                 s.put("devices",devices);
                 if(backup!=null){

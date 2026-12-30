@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="352" viewBox="0 0 1200 352" role="img" aria-labelledby="title desc">
-<title id="title">Jarvis · One voice across devices</title>
+<title id="title">Qilo · One voice across devices</title>
 <desc id="desc">A glowing voice waveform connects a desktop and a phone.</desc>
 <defs>
   <clipPath id="edge"><rect width="1200" height="352" rx="24"/></clipPath>
@@ -23,7 +23,7 @@
   <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
     <g transform="translate(80 73)" fill="none" stroke="url(#spectrum)" stroke-width="5" stroke-linecap="round"><path d="M0 -2.5v5 M9 -9.5v19 M18 -15.5v31 M27 -6.5v13 M36 -11.5v23 M45 -4v8"/></g>
     <text x="143" y="80" fill="#047ea3" font-size="19" font-weight="700" letter-spacing="3">VOICE AGENT</text>
-    <text x="70" y="208" fill="#0d1b3d" font-size="135" letter-spacing="-6" font-weight="700">Jarvis</text>
+    <text x="70" y="208" fill="#0d1b3d" font-size="135" letter-spacing="-6" font-weight="700">Qilo</text>
     <text x="80" y="274" fill="#3e5477" font-size="33" font-weight="400">One voice across devices.</text>
   </g>
   <path d="M602 176h460" stroke="url(#spectrum)" stroke-width="3" stroke-dasharray="3 7" stroke-linecap="round"/>

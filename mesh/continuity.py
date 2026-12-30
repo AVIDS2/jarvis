@@ -196,7 +196,8 @@ class WorkLink:
             if not self.conn:
                 self.conn=dial()
                 self.reader=self.conn.makefile('rb')
-                msg.update(admin=ADMIN.read_text().strip(),op='work',key=self.key,compact=True,stream=True)
+                msg.update(admin=ADMIN.read_text().strip(),op='work',key=self.key,compact=True,stream=True,
+                           board=all((STATE/f).is_file() for f in ('direct.txt','hub.pem','admin.token')))
             self.conn.sendall(json.dumps(msg,ensure_ascii=False).encode()+b'\n')
             result=json.loads(self.reader.readline(131072))
             self.last=time.monotonic()

@@ -1,12 +1,12 @@
-# Jarvis 0.9.0 多端部署
+# 栖络 Qilo 0.9.1 多端部署
 
 ## 同一 Wi-Fi 快速连接
 
-在 Windows 运行新版，在灵动岛的设备中心选择可信家庭网络地址，勾选允许本人手机使用电脑的语音、文字及工具，生成直连二维码。在 Android 点「连接手机」，五分钟内扫码或输入配对码。只允许专用网络访问 TCP 28443。切换网络后如果地址变更，请重新配对。电脑须保持在线。
+在 Windows 的「设置 → 存储 → 可选组件」下载「手机连接」，按界面提示重启。然后在灵动岛的设备中心选择可信家庭网络地址，勾选允许本人手机使用电脑的语音、文字及工具，生成直连二维码。在 Android 点「扫码配对」，五分钟内扫码或输入配对码。只允许专用网络访问 TCP 28443。切换网络后如果地址变更，请重新配对。电脑须保持在线。
 
 ## 可选的随身服务部署
 
-只对已验证 SSH 主机指纹、能直接以 root 登录的自有 x86_64 Linux 服务器操作。需要 systemd、openssl 和 curl。在已安装的 jarvis 目录运行 `.\Deploy-Phone.ps1 -Address <服务器IPv4>`，将占位符替换为实际地址。核对目标后输入 DEPLOY。该操作通过 SSH 传送 DeepSeek 密钥并安装两项服务，需要开放 TCP 28443 和 28445。随后回到设备中心按需授权随身模式并重新扫码。无需修改 X3。
+只对已验证 SSH 主机指纹、能直接以 root 登录的自有 x86_64 Linux 服务器操作。需要 systemd、openssl 和 curl。在已安装的 jarvis 目录运行 `.\Deploy-Phone.ps1 -Address <服务器IPv4>`，将占位符替换为实际地址。核对目标后输入 DEPLOY。该操作通过 SSH 传送 DeepSeek 密钥并安装两项服务，需要开放 TCP 28443 和 28445。随后回到设备中心按需授权随身模式并重新扫码。此模式无需开发板。
 
 升级时请同步更新电脑网关、随身服务与 APK。新功能见[工作台与按住说话](WORKSPACE.md)。
 
@@ -64,7 +64,7 @@
 
 ## 首次部署
 
-1. 优先安装 Windows 桌面版。从资源包手动安装时，保持 jarvis 与 whispera 同级。下文命令从 jarvis 目录执行。EXE 用户在 PowerShell 中运行 `cd "$env:LOCALAPPDATA\JarvisVoice\0.9.0\jarvis"`。
+1. 优先安装 Windows 桌面版。从资源包手动安装时，保持 jarvis 与 whispera 同级。下文命令从 jarvis 目录执行。使用默认目录的 EXE 用户在 PowerShell 中运行 `cd "$env:LOCALAPPDATA\Qilo\0.9.1\jarvis"`。
 2. 在受信网络准备 Linux X3 和已授权的 Debian 12 VPS。电脑须能访问 X3，需具备 Python 3.11、OpenSSH 和已核验的 SSH 主机指纹。VPS 需要有权限管理本项目 systemd 单元的密钥登录，当前脚本按 root 用户部署。地址与凭据不随包提供。
 3. 在第一个终端运行 `.\mesh\start.cmd`，按提示填写 X3 的 用户名@私网IPv4、Windows 实际局域网 IPv4 和 VPS 的 用户名@公网IPv4。可选的智能规划需要此进程能读取 DEEPSEEK_API_KEY。首次会通过 SSH 部署本项目的协调端和回执服务，详见 [工作台运维](README.md)。保留终端窗口。如果已有旧工作台在运行，先确认无未完成任务并备份 X3 本项目数据。临时使用共享板时不要自动替换正在运行的旧协调端。新版手机网关可对接已部署的第四周协调端。
 4. 在第二个终端运行 `powershell.exe -NoProfile -File .\setup-mobile.ps1 -InstallRelay`。安装移动依赖，在 VPS 建立 jarvis-mobile.socket 和 jarvis-mobile.service，向公网监听 TCP 28443，SSH 反向端口仅绑定回环 28444。服务器须允许 28443 入站，程序不会改系统防火墙。后续可双击 start-mobile.cmd。停止本机网关用 Ctrl+C，退役公网转发用 `.\setup-mobile.ps1 -RemoveRelay`。

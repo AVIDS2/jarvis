@@ -2,15 +2,15 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme-hero-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/readme-hero.svg">
-    <img src="assets/readme-hero.svg" width="100%" alt="Jarvis — A voice agent for Windows and Android">
+    <img src="assets/readme-hero.svg" width="100%" alt="Qilo — A voice agent for Windows and Android">
   </picture>
 </p>
 
-<h1 align="center">Jarvis · 跨设备语音助手</h1>
+<h1 align="center">栖络 Qilo · 跨设备智能助手</h1>
 
 <p align="center">
-  <strong>手机上交代，电脑上执行，结果回到你手里。</strong><br>
-  在路上给电脑派一个编程任务。回到工位，打开新分支，查看改动和检查结果。
+  <strong>在电脑上开始，带着手机接着聊。</strong><br>
+  用文字或语音交代任务，在同一段对话里看进度、确认操作、收取结果。
 </p>
 
 <p align="center">
@@ -21,89 +21,64 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Windows-x64.exe"><strong>下载 Windows x64</strong></a> ·
-  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Android.apk"><strong>下载 Android APK</strong></a> ·
-  <a href="README.en.md">English</a>
-</p>
-<p align="center">
-  <a href="#快速开始">快速开始</a> · <a href="#试一次跨端提醒">跨端示例</a> · <a href="mesh/WORKSPACE.md">工作台</a> · <a href="mesh/MOBILE.md">配对与部署</a> · <a href="GUIDE.md">开发指南</a> · <a href="https://github.com/AVIDS2/jarvis/releases/tag/v0.9.0">更新日志</a>
+  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/Qilo-0.9.1-Android.apk"><strong>下载 Android APK</strong></a> ·
+  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/Qilo-0.9.1-Windows-x64.exe"><strong>下载 Windows x64</strong></a> ·
+  <a href="https://github.com/AVIDS2/jarvis/releases/tag/v0.9.1">全部下载与校验值</a>
 </p>
 
-Jarvis 是一款中文优先、可自托管的开源语音助手。Windows 和 Android 共用灵动岛界面。你可以只用电脑和它说话，也可以把手机通知、电脑文件和定时计划放到一起，让它在合适的时候提醒你。
-
-## 试着交给 Jarvis
-
-| 你想做什么 | Jarvis 如何完成 | 需要什么 |
-| --- | --- | --- |
-| “等一下，改成一句话。” | 播报中可以打断，也可以按住说话，松开发送 | Windows 或已配对的 Android |
-| “采样间隔是多少？告诉我文件名和页码。” | 从导入的资料里检索原文，方便回看出处 | 本机知识库，或随身文件库中的文本 PDF |
-| “把这段想法发到电脑。” | 确认后将文本存入电脑的 `Documents/Jarvis Inbox` | 跨端插件、电脑网关 |
-| “打开地图找城市博物馆。” | 手机显示目标和步骤，确认后交给地图应用 | 已配对的 Android、支持该操作的应用 |
-| “修复计价函数，单价 15、数量 3 应返回 45。” | 在独立 Git 分支修改、检查并返回提交，合并由你决定 | 已授权的电脑项目、编程代理 |
-| “每周整理一份项目周报。” | 汇总板端记录，电脑上线后接收文本文件 | 已部署独立服务的 RDK X3 |
+栖络可以在一台 Windows 电脑上独立使用。想用手机时，装上手机连接组件，扫一次码就能在同一 Wi-Fi 下使用电脑的助手。想在电脑关机后继续对话，可以再部署自己的随身服务。
 
 ## 快速开始
 
-### 只用 Windows
+### Windows
 
-1. 准备 Windows 10/11 x64 和至少 6 GB 可用空间。安装器自动下载专用 Node.js 和 Python，首次安装需要联网。
-2. 下载 [Windows 安装程序](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Windows-x64.exe)。程序未签名，请用 PowerShell 核对 [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/SHA256SUMS.txt) 后运行。
+1. 下载 [Windows 安装程序](https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/Qilo-0.9.1-Windows-x64.exe)，选择安装目录。基础包已包含文字对话所需的运行环境。Windows 安装程序未做代码签名，可先与 [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/SHA256SUMS.txt) 核对。
+2. 按提示填写自己的 DeepSeek API 密钥。打开灵动岛，按 **Ctrl + J** 试一句「帮我把这段会议记录整理成三条待办」。对话需要可用的模型服务，调用可能计费。
+3. 在「设置 → 模型与语音」切换模型、配置兼容接口。在「设置 → 存储」单独下载本地语音、手机连接、记忆与文字识别组件，或迁移会话和模型缓存。程序和密钥仍保留在安装目录。
 
-   ```powershell
-   Get-FileHash .\Jarvis-0.9.0-Windows-x64.exe -Algorithm SHA256
-   ```
+### Android
 
-3. 首次启动联网安装依赖和语音模型。按提示填入自己的 DeepSeek API 密钥，或提前设置 `DEEPSEEK_API_KEY`。升级前先看[数据保存与迁移说明](GUIDE.md#windows-x64-安装)。
-4. 新用户默认连续对话，点麦克风开始。旧用户沿用原选择。点灵动岛右侧的语音模式切换「连续对话」或「按住说话」。按住时松开发送，滑出取消。按 `Ctrl + J` 可输入文字。
+需要 Android 8.0 或更高版本的 64 位 ARM 或 x86 设备。首次使用需要从电脑配对。安装包没有预置公共服务器、账号或模型密钥。
 
-### 加入 Android
+1. 在电脑安装「手机连接」组件，按提示重启。打开「连接手机与设备管理」，也可以在电脑浏览器打开[本机设备中心](http://127.0.0.1:19446/)。
+2. 手机与电脑连接同一个可信 Wi-Fi。在电脑上选择局域网地址，确认授权范围，点「生成直连码」。
+3. 安装 [栖络 APK](https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/Qilo-0.9.1-Android.apk)，点「扫码配对」。二维码仅限本人使用。配对后先发一句「你好」，再按需开启麦克风和语音组件。
 
-> **两种连接方式**　同一 Wi-Fi 直连需要电脑在线。电脑关机后使用手机需另行[自托管随身服务](mesh/MOBILE.md)。不附带公共服务器或推理额度。
+直连期间请保持电脑在线。电脑地址变化后需要重新配对。需要外网访问、共享任务或离开电脑独立使用时，按[随身服务部署说明](mesh/MOBILE.md)配置自有服务器，在电脑生成随身码，授权对话、共享记忆和所需插件后扫码。首次使用建议先试直连。
 
-1. 在电脑「跨端设备 → 设备中心」选择同一 Wi-Fi 直连，核对地址，授权本人手机使用电脑工具并生成直连二维码。已有随身服务可改选随身模式。
-2. 在 Android 8+ 的 64 位 ARM 或 x86 设备安装 [APK](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Android.apk)，点「连接手机」，五分钟内扫码。请勿转发二维码。
-3. 先发文字，再允许麦克风。直连由电脑处理语音。随身模式使用手机语音，首次下载约 172 MB 模型，建议预留 600 MB。切到后台停止录音和朗读。
+## 选一种适合你的用法
 
-**电脑关机后**，已配对的手机仍能通过自有 VPS 对话、查随身记忆、接收提醒。电脑文件和编程任务需要电脑上线。X3 可以独立生成周报，ESP32-C3 仅用于可选的硬件输入。
+| 已接入的设备 | 可以试试 | 使用条件 |
+| --- | --- | --- |
+| 电脑 | 整理文本、查找资料、处理授权的本地文件 | 配置模型。语音和长期记忆按需安装 |
+| 电脑与手机 | 用手机发起对话，调用电脑工具 | 同一 Wi-Fi 直连，电脑在线 |
+| 加入随身服务 | 在手机上接续会话，创建提醒，查看任务回执 | 自托管服务在线。访问电脑文件仍需要电脑在线 |
+| 再加入开发板 | 比较设备资源、运行板端推理、管理指定服务 | 安装[板端组件](mesh/EDGE.md)，按需授权。当前已适配 RDK X3 |
 
-更新后找不到重启按钮？请查看[重启本机网关](mesh/MOBILE.md#重启本机网关)。退出灵动岛不会重启网关。
+设备列表和任务目标随接入情况变化。没有开发板时，可以照常使用电脑、手机和随身服务。已登记的开发板掉线后会标为离线，避免把待处理任务交给另一台设备。
 
-## 试一次跨端提醒
+## 跑一次跨端任务
 
-想在组会通知和实验记录都到齐时收到提醒？先用手动线索测试，全程无需读取私人通知。
+开启随身模式、共享记忆和跨端插件后，进入「设备管理 → 实时」。
 
-1. 在电脑工作台选择一个测试目录，开启新增记录同步。在已授权共享记忆的手机上添加并启用这条随身计划。
+- **采集**　点击「采集」，查看各端上报的可用空间和时间。手机电量与存储需要在手机插件中单独开启。
+- **分析**　输入「比较当前设备的剩余空间，推荐一个保存资料的位置，说明依据」。在工作台核对数据来源、执行节点和每一步的回执。
+- **执行**　试试「把刚才的结论发到电脑收件箱」。核对任务卡后确认，在电脑的文档目录下查看 `Jarvis Inbox`。离线时先看任务状态，收到完成回执后再检查文件。
 
-   ```text
-   E share=组会&file=实验|整理组会材料
-   ```
+服务操作需要单独授权。手机应用操作需要在手机上确认。系统工具有权接触你授权的文件和应用，请只配对自己的设备。对话、检索片段和执行任务所需的信息可能发送到所选模型。开启随身模式或记忆同步前请阅读[数据与撤销说明](mesh/MOBILE.md#日常使用)和[安全说明](SECURITY.md)。
 
-2. 在手机时间线添加“组会”线索。此时只满足一个条件。
-3. 一小时内在电脑测试目录新建 `实验记录.txt`。两个条件同时满足后，手机收到“整理组会材料”提醒。
+## 升级与开发
 
-需要接收真实通知时，只授权目标应用，把 `share` 改成 `notice`。更多示例见[情境与计划](mesh/WORKSPACE.md#情境与计划)。
+原项目使用 Jarvis 名称。为兼容旧版，代码目录、部分数据路径和 Android 应用标识仍沿用旧名。Android 正式版可尝试直接覆盖安装，先保留原应用和配对记录。Windows 建议保留旧目录和配置，在新目录试用，退出旧进程后再启动新版。网关和随身服务请同步更新。
 
-## 数据去哪了
-
-| 位置 | 处理内容 |
+| v0.9.1 资源 | 内容 |
 | --- | --- |
-| 电脑和手机 | 默认由当前语音设备转写和合成。切换到电脑语音时，手机录音会传给电脑。本机资料库支持 OCR 和向量检索。 |
-| 自有 VPS | 随身服务保存配对数据、随身记忆和上传的文件。服务器管理员可以读取这些数据。随身文件库支持关键词检索。 |
-| 模型服务商 | 默认使用 DeepSeek 推理。对话、相关记忆、授权检索片段或任务所需源码可能发送给模型并产生费用。 |
-| 目标应用 | 打开、搜索、跳转前需在手机确认。部分导航需另开无障碍权限。打开分享页后，仍由你选择接收人并发送。 |
+| [Resources.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/Qilo-0.9.1-Resources.zip) | 核心、配套桌面源码及编译后的界面。GitHub 自动生成的源码包只包含单个仓库 |
+| [Mesh.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/Qilo-0.9.1-Mesh.zip) | 网关、随身服务、Android 与板端组件源码 |
+| [Browser.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/Qilo-0.9.1-Browser.zip) | 可选 Chromium 扩展，按域名授权或手动分享选中文字 |
 
-桌面长期记忆可关闭。开启双向 mem0 同步会把部分电脑记忆交给 VPS 和所选模型。请先阅读[授权与撤销](mesh/MOBILE.md#日常使用)和[安全说明](SECURITY.md)。设备丢失时，请在电脑设备中心撤销授权。
+[配套 Whispera](https://github.com/AVIDS2/Whispera/tree/v0.9.1) 提供桌面与语音运行环境。[Pi](https://github.com/earendil-works/pi) 负责会话和工具调用。[Mem0](https://github.com/mem0ai/mem0) 提供可选长期记忆。
 
-## 下载与开发
+[桌面开发](GUIDE.md) · [工作台](mesh/WORKSPACE.md) · [插件与智能体](mesh/AGENT.md) · [发行包构建](distribution/README.md) · [参与贡献](CONTRIBUTING.md)
 
-| v0.9.0 资源 | 用途 |
-| --- | --- |
-| [Resources.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Resources.zip) | 完整桌面源码，含 Jarvis 和配套 Whispera。GitHub 自动生成的 Source code 只含本仓库。 |
-| [Mesh.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Mesh.zip) | 多端配套源码，含网关、随身服务和板端组件 |
-| [Browser.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.0/Jarvis-0.9.0-Browser.zip) | 可选 Chromium 扩展，按域名授权或手动分享选中文字 |
-
-[Whispera](https://github.com/AVIDS2/Whispera/tree/v0.9.0) 处理实时音频和灵动岛。[Pi](https://github.com/earendil-works/pi) 管理桌面会话和工具。[Mem0](https://github.com/mem0ai/mem0) 提供可选长期记忆。跨端任务通过设备授权分发，结果回到任务页。
-
-[桌面开发与语音验收](GUIDE.md) · [插件与智能体](mesh/AGENT.md) · [独立板端](mesh/EDGE.md) · [构建发行包](distribution/README.md) · [参与贡献](CONTRIBUTING.md)
-
-Jarvis 是独立社区项目。原创集成代码和扩展采用 [MIT 许可](LICENSE)，上游组件遵循[各自的许可证](THIRD_PARTY_NOTICES.md)。感谢 [LINUX DO](https://linux.do/) 社区的反馈。
+栖络是独立社区项目。原创集成代码和扩展采用 [MIT 许可](LICENSE)，上游组件遵循[各自的许可证](THIRD_PARTY_NOTICES.md)。感谢 [LINUX DO](https://linux.do/) 社区的反馈。

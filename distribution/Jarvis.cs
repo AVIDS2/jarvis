@@ -5,8 +5,8 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Windows.Forms;
 
-[assembly: AssemblyVersion("0.9.0.0")]
-[assembly: AssemblyFileVersion("0.9.0.0")]
+[assembly: AssemblyVersion("0.9.1.0")]
+[assembly: AssemblyFileVersion("0.9.1.0")]
 [assembly: AssemblyProduct("Qilo")]
 [assembly: AssemblyTitle("栖络 Qilo Windows x64")]
 class Jarvis {
@@ -79,7 +79,7 @@ class Jarvis {
             var here=Path.GetDirectoryName(Application.ExecutablePath);
             var installed=String.Equals(Path.GetFileName(Application.ExecutablePath),"Qilo.exe",StringComparison.OrdinalIgnoreCase)
                  && File.Exists(Script(here)) && File.Exists(Path.Combine(here,@"whispera\electron-app\main.js"));
-            var dest=installed?here:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Qilo","0.9.0");
+            var dest=installed?here:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Qilo","0.9.1");
             if(!installed || extra || !File.Exists(Path.Combine(here,@"jarvis\runtime\desktop-installed")) || (!File.Exists(Path.Combine(here,@"jarvis\.env")) && !File.Exists(Path.Combine(here,@"jarvis\runtime\desktop.key")))){
                 using(var window=new Welcome(dest,installed,extra)){
                     Application.Run(window);

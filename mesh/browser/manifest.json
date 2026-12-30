@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Jarvis · 网页摘录",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "把当前页标题和主动选择的文字发送到本机 Jarvis。自动记录仅限指定域名的标题。",
   "permissions": [
     "activeTab",

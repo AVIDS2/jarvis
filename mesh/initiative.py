@@ -15,7 +15,7 @@ from life import clean
 
 SITES=('phone','pc','x3','vps')
 ACTIVE=('confirm','queued','running')
-NAMES=dict(phone='手机',pc='电脑',x3='X3',vps='VPS')
+NAMES=dict(phone='手机',pc='电脑',x3='开发板',vps='服务器')
 def dump(data):
     return json.dumps(data,ensure_ascii=False,separators=(',',':'))
 
@@ -237,7 +237,7 @@ class Initiative:
             mode=status
             summary='执行被中断' if status=='interrupted' else '未取得完整回复，保留已收到的任务回执'
             if status=='failed' and d['owner']!='vps':
-                resume='节点未完成，移交 VPS 核对后继续'
+                resume='节点未完成，移交随身服务核对后继续'
                 due=now+2
         elif mode=='later':
             resume='按 Pi 建议复查'
@@ -310,7 +310,7 @@ class Initiative:
         if now-row['since']<12 and not all(samples.get(s,{}).get('fresh') for s in expected):return
         live=self.s.flow.view(k)['nodes']
         owner=row['next'] if row['next'] in live else 'vps'
-        if owner!=row['next']:cause+=' · '+NAMES[row['next']]+'离线，由 VPS 接续'
+        if owner!=row['next']:cause+=' · '+NAMES[row['next']]+'离线，由随身服务接续'
         steps=[dict(site=s,state='done' if samples.get(s,{}).get('fresh') else 'failed',
                     metrics=samples[s]['metrics'] if samples.get(s,{}).get('fresh') else {}) for s in expected]
         facts=dict(samples={s:{'metrics':v['metrics'],'stamp':v['stamp']} for s,v in samples.items() if v['fresh']},

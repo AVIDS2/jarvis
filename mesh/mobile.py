@@ -235,7 +235,7 @@ class Page(BaseHTTPRequestHandler):
             except OSError: return self.page('暂时无法读取随身记忆')
         if self.path=='/revoke':
             try: revoke(data.get('key',[''])[0])
-            except OSError: return self.page('尚未确认所有端都已撤销，请检查 VPS 或 X3 连接后重试。')
+            except OSError: return self.page('尚未确认所有端都已撤销，请检查 随身服务或已接入设备的连接后重试。')
         elif self.path=='/close':
             with lock: invitations.clear()
         else: return self.send_error(404)
@@ -253,7 +253,7 @@ class Page(BaseHTTPRequestHandler):
             if not board_online: raise OSError()
             s=direct().call('state')
             devices=''.join('<p>'+html.escape(d['name'])+' · '+('在线' if d['online'] else '离线')+'</p>' for d in s['devices'])
-        except OSError: devices='<p>X3 未连接 · 随身模式仍可配对</p>'
+        except OSError: devices='<p>未连接开发板</p>'
         sid=''
         try: sid=(STATE/'current-session.txt').read_text().strip()
         except OSError: pass
@@ -283,10 +283,10 @@ class Page(BaseHTTPRequestHandler):
            '<label><input type=checkbox name=mem0> 与电脑长期记忆同步（需开启共享）</label>'
            '<p>最近 24 条电脑记忆同步到服务器和所选模型，手机笔记导入电脑。撤销时移除同步副本。</p>'
            '<label><input type=checkbox name=fleet> 使用跨端插件</label>'
-           '<p>允许读取设备信息、统计文件。跨端诊断、文件中转与 X3 操作还需开启共享记忆。写入需确认，持续监测可在任务页关闭。</p>' if portable else '')+
+           '<p>允许读取设备信息、统计文件。跨端诊断、文件中转与设备操作还需开启共享记忆。写入需确认，持续监测可在任务页关闭。</p>' if portable else '')+
           share_session+'</details><button>'+('生成随身码' if portable else '生成远程码')+'</button></form>') if relay_ready else ''
         if not portable:
-            cloud+='<section><h2>随身模式</h2><p>尚未连接随身服务。可先用同一 Wi-Fi 直连，或请服务管理员开通随身服务。</p></section>'
+            cloud+='<details><summary>可选 · 随身模式</summary><p>如需在电脑关机后继续使用，请先配置随身服务。</p></details>'
         self.page('<h1>连接手机</h1><p>选择连接方式，生成二维码，再用手机打开栖络 点击「扫码配对」。</p>'+
           (cloud+lan if portable else lan+cloud)+
           '<form method=post action="/close">'+field+'<button class=minor>取消未使用的二维码</button></form>'+
@@ -404,7 +404,7 @@ async def handle(reader,writer,local=''):
                 raise PermissionError()
             elif t in ('sample','save','ack','forget'):
                 if not client:
-                    await send(dict(type='error',text='X3 当前离线'))
+                    await send(dict(type='error',text='开发板当前离线'))
                     continue
                 try:
                     if t=='sample': await asyncio.to_thread(sample,client)

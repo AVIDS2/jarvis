@@ -55,7 +55,9 @@ class Tasks(unittest.TestCase):
             self.assertEqual(self.submit('app',v,'phone-qa-'+str(i))['state'],'confirm')
 
     def test_untrusted_pair(self):
-        self.assertEqual({p['key'] for p in self.k.catalog(self.b)},set(CATALOG))
+        from kernel import ARCHIVE
+        hidden=ARCHIVE|{key for key,(_,sites,_) in CATALOG.items() if sites=='x3'}
+        self.assertEqual({p['key'] for p in self.k.catalog(self.b)},set(CATALOG)-hidden)
         for name in fleet.CATALOG:
             self.assertNotIn(name,self.k.allowed(self.b))
             with self.assertRaises(ValueError):self.k.act(self.b,dict(op='toggle',kind=name,enabled=True),'phone')
@@ -69,7 +71,24 @@ class Tasks(unittest.TestCase):
         j=self.k.act(self.b,dict(op='run',kind='health',nonce='guest-request'),'phone')
         self.assertEqual([s['site'] for s in j['steps']],['vps'])
 
+    def test_optional_board(self):
+        view=self.k.snapshot(self.a)
+        self.assertEqual(set(view['terminals']),{'pc','phone','vps'})
+        self.assertNotIn('x3',str(view['plugins']).lower())
+        for kind in ('health','fusion','dispatch'):
+            self.assertNotIn('x3',[s['site'] for s in self.submit(kind,nonce='no-board-'+kind)['steps']])
+        with self.assertRaises(ValueError):self.submit('diagnose','x3|overview')
+        with self.assertRaises(ValueError):self.act('toggle',kind='x3',enabled=True)
+        self.k.register_edge()
+        self.assertIn('x3',self.k.allowed(self.a))
+        self.assertNotIn('x3',self.k.terminals(self.b))
+        self.s.db.close()
+        self.open_store()
+        self.assertIn('x3',self.k.terminals(self.a))
+        self.assertNotIn('x3',self.k.snapshot(self.a)['online'])
+
     def test_four_sites_and_ticket_isolation(self):
+        self.s.manage(dict(op='work',key=self.a,board=True))
         self.act('toggle',kind='phone',enabled=True)
         self.submit('health')
         for worker,site in [('phone','phone'),('pc','pc'),('pc','x3')]:
@@ -129,6 +148,7 @@ class Tasks(unittest.TestCase):
         with self.assertRaises(PermissionError):self.k.work(self.a,'pc')
 
     def test_partial_and_deactivation(self):
+        self.k.register_edge()
         j=self.submit('health')
         with patch('kernel.time.time',return_value=j['created']+30):
             self.assertEqual(self.k.snapshot(self.a)['jobs'][0]['state'],'partial')
