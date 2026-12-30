@@ -11,10 +11,15 @@ $guard = [IO.File]::Open("$runtime\install.lock",'OpenOrCreate','ReadWrite','Non
 try {
   Write-Output 'J9:tools'
   $compact=Test-Path "$runtime\compact-base"
-  Initialize-JarvisTools $runtime -NodeOnly:($compact -and !$LocalVoice)
+  $bundledMobile=$compact -and (Test-Path "$runtime\tools\py311.tgz") -and !(Test-Path "$runtime\mobile-env\mobile.ready")
+  Initialize-JarvisTools $runtime -NodeOnly:($compact -and !$LocalVoice -and !$bundledMobile)
+  if ($bundledMobile) {
+    Write-Output 'J9:mobile'
+    & "$root\setup-mobile.ps1" -PrepareOnly
+  }
   if (!(Test-Path $marker)) {
     if (!$compact) {
-    foreach ($dir in @((Join-Path $root 'agent-bridge'), $app)) {
+    foreach ($dir in @((Join-Path $root 'agent-bridge'))) {
       Write-Output 'J9:desktop'
       Push-Location $dir
       try {

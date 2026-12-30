@@ -60,9 +60,9 @@ sealed class Welcome : Form {
         Font=M3.Font(14);AutoScaleMode=AutoScaleMode.None;DoubleBuffered=true;
         ClientSize=new Size(662,478);BackColor=M3.Paper;
         Line(78,29,104,30,17,"栖络 Qilo",true);
-        Line(166,34,120,24,12,"0.9.1   ·   Windows");
+        Line(166,34,120,24,12,"0.9.2   ·   Windows");
         heading=Line(37,77,365,48,31,"安装栖络",true);
-        detail=Line(40,135,383,53,15,extra?"同时安装高级语音组件，需要 Git 和 uv。":"先用文字开始对话。语音、记忆和手机连接可在\n「设置 → 存储」按需添加。");
+        detail=Line(40,135,383,53,15,extra?"同时安装高级语音组件，需要 Git 和 uv。":"自带文字对话和手机配对。安装后填写模型密钥，\n需要语音和记忆时再到「设置 → 存储」添加。");
         label=Line(53,215,544,27,15,"安装位置",true,true);
         location=new TextBox{Location=new Point(102,260),Width=382,Font=M3.Font(15),BackColor=M3.Field,ForeColor=M3.Ink,
             BorderStyle=BorderStyle.None,Text=path,ReadOnly=installed,AccessibleName="安装位置"};
@@ -82,7 +82,7 @@ sealed class Welcome : Form {
             try{
                 string dest=Jarvis.Validate(location.Text);
                 var d=new DriveInfo(Path.GetPathRoot(dest));
-                caption.Text=String.Format("基础版约 510 MB      ·      {0} 盘可用 {1:N1} GB",d.Name[0],d.AvailableFreeSpace/1073741824.0);
+                caption.Text=String.Format("建议预留 700 MB      ·      {0} 盘可用 {1:N1} GB",d.Name[0],d.AvailableFreeSpace/1073741824.0);
             }catch{caption.Text="请输入完整路径，例如 D:\\Apps\\Qilo";}
         };
         refresh();location.TextChanged+=(s,e)=>refresh();

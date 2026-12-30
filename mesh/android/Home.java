@@ -84,14 +84,28 @@ public class Home extends Activity {
         prefs.edit().remove("paused").apply();
         startForegroundService(new Intent(this,Link.class));
     }
-    protected void onResume(){super.onResume();Link.screen=this;Link.visible=true;}
+    private final Handler background=new Handler(Looper.getMainLooper());
+    private final Runnable trimSpeech=()->local.trim(false);
+    protected void onResume(){
+        super.onResume();background.removeCallbacks(trimSpeech);
+        Link.screen=this;Link.visible=true;
+    }
+    @Override protected void onStop(){
+        background.removeCallbacks(trimSpeech);
+        background.postDelayed(trimSpeech,30000);
+        super.onStop();
+    }
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(level>=TRIM_MEMORY_UI_HIDDEN&&!Link.visible)local.trim(false);
+    }
     protected void onPause(){
         local.stop();stopMic();closeCamera();Link.visible=false;
         if(Link.live!=null)Link.live.apps.armed=null;
         if(Link.live!=null){Link.live.silence();Link.live.offer("{\"type\":\"end\"}");}
         super.onPause();
     }
-    protected void onDestroy(){local.close();if(Link.screen==this)Link.screen=null;web.destroy();super.onDestroy();}
+    protected void onDestroy(){background.removeCallbacks(trimSpeech);local.close();if(Link.screen==this)Link.screen=null;web.destroy();super.onDestroy();}
     public void onBackPressed(){if(preview!=null)closeCamera();else super.onBackPressed();}
     void piFrame(String data){
         runOnUiThread(()->{

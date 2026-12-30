@@ -21,28 +21,36 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/Qilo-0.9.1-Android.apk"><strong>下载 Android APK</strong></a> ·
-  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/Qilo-0.9.1-Windows-x64.exe"><strong>下载 Windows x64</strong></a> ·
-  <a href="https://github.com/AVIDS2/jarvis/releases/tag/v0.9.1">全部下载与校验值</a>
+  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.9.2/Qilo-0.9.2-Android.apk"><strong>下载 Android APK</strong></a> ·
+  <a href="https://github.com/AVIDS2/jarvis/releases/download/v0.9.2/Qilo-0.9.2-Windows-x64.exe"><strong>下载 Windows x64</strong></a> ·
+  <a href="https://github.com/AVIDS2/jarvis/releases/tag/v0.9.2">全部下载与校验值</a>
 </p>
 
-栖络可以在一台 Windows 电脑上独立使用。想用手机时，装上手机连接组件，扫一次码就能在同一 Wi-Fi 下使用电脑的助手。想在电脑关机后继续对话，可以再部署自己的随身服务。
+栖络可以在一台 Windows 电脑上独立使用。想用手机时，打开「连接手机」，扫一次码就能在同一 Wi-Fi 下使用电脑的助手。想在电脑关机后继续对话，可以再部署自己的随身服务。
+
+## 0.9.2 更新
+
+Windows 桌面改用 Tauri 和系统 WebView2。基础安装包自带手机网关，文字聊天无需语音模型。修复了部分 Windows 环境读取加密密钥时启动失败、局域网文字消息等待语音服务、手机重连后仍显示断线提示的问题。
+
+**[从安装到录制三端演示](distribution/DEMO.md)** · [服务器部署与配对](mesh/MOBILE.md)
+
+在「设备管理 → 添加设备」可以登记支持 SSH 密钥登录的 Linux 服务器或开发板，查看可用内存和磁盘。此入口仅授权资源查询。随身模式需要另外部署随身服务。公开安装包使用声波环，不含个人角色、密钥和预设服务器。
 
 ## 快速开始
 
 ### Windows
 
-1. 下载 [Windows 安装程序](https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/Qilo-0.9.1-Windows-x64.exe)，选择安装目录。基础包已包含文字对话所需的运行环境。Windows 安装程序未做代码签名，可先与 [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/SHA256SUMS.txt) 核对。
+1. 下载 [Windows 安装程序](https://github.com/AVIDS2/jarvis/releases/download/v0.9.2/Qilo-0.9.2-Windows-x64.exe)，选择安装目录。基础包已包含文字对话所需的运行环境。Windows 安装程序未做代码签名，可先与 [SHA256SUMS.txt](https://github.com/AVIDS2/jarvis/releases/download/v0.9.2/SHA256SUMS.txt) 核对。
 2. 按提示填写自己的 DeepSeek API 密钥。打开灵动岛，按 **Ctrl + J** 试一句「帮我把这段会议记录整理成三条待办」。对话需要可用的模型服务，调用可能计费。
-3. 在「设置 → 模型与语音」切换模型、配置兼容接口。在「设置 → 存储」单独下载本地语音、手机连接、记忆与文字识别组件，或迁移会话和模型缓存。程序和密钥仍保留在安装目录。
+3. 在「设置 → 模型与语音」切换模型、配置兼容接口。在「设置 → 存储」单独下载本地语音、记忆与文字识别组件，或迁移会话和模型缓存。程序和密钥仍保留在安装目录。
 
 ### Android
 
 需要 Android 8.0 或更高版本的 64 位 ARM 或 x86 设备。首次使用需要从电脑配对。安装包没有预置公共服务器、账号或模型密钥。
 
-1. 在电脑安装「手机连接」组件，按提示重启。打开「连接手机与设备管理」，也可以在电脑浏览器打开[本机设备中心](http://127.0.0.1:19446/)。
+1. 在电脑打开「连接手机」，也可以在电脑浏览器打开[本机设备中心](http://127.0.0.1:19446/)。
 2. 手机与电脑连接同一个可信 Wi-Fi。在电脑上选择局域网地址，确认授权范围，点「生成直连码」。
-3. 安装 [栖络 APK](https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/Qilo-0.9.1-Android.apk)，点「扫码配对」。二维码仅限本人使用。配对后先发一句「你好」，再按需开启麦克风和语音组件。
+3. 安装 [栖络 APK](https://github.com/AVIDS2/jarvis/releases/download/v0.9.2/Qilo-0.9.2-Android.apk)，点「扫码配对」。二维码仅限本人使用。配对后先发一句「你好」，再按需开启麦克风和语音组件。
 
 直连期间请保持电脑在线。电脑地址变化后需要重新配对。需要外网访问、共享任务或离开电脑独立使用时，按[随身服务部署说明](mesh/MOBILE.md)配置自有服务器，在电脑生成随身码，授权对话、共享记忆和所需插件后扫码。首次使用建议先试直连。
 
@@ -71,13 +79,13 @@
 
 原项目使用 Jarvis 名称。为兼容旧版，代码目录、部分数据路径和 Android 应用标识仍沿用旧名。Android 正式版可尝试直接覆盖安装，先保留原应用和配对记录。Windows 建议保留旧目录和配置，在新目录试用，退出旧进程后再启动新版。网关和随身服务请同步更新。
 
-| v0.9.1 资源 | 内容 |
+| v0.9.2 资源 | 内容 |
 | --- | --- |
-| [Resources.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/Qilo-0.9.1-Resources.zip) | 核心、配套桌面源码及编译后的界面。GitHub 自动生成的源码包只包含单个仓库 |
-| [Mesh.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/Qilo-0.9.1-Mesh.zip) | 网关、随身服务、Android 与板端组件源码 |
-| [Browser.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.1/Qilo-0.9.1-Browser.zip) | 可选 Chromium 扩展，按域名授权或手动分享选中文字 |
+| [Resources.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.2/Qilo-0.9.2-Resources.zip) | 核心、配套桌面源码及编译后的界面。GitHub 自动生成的源码包只包含单个仓库 |
+| [Mesh.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.2/Qilo-0.9.2-Mesh.zip) | 网关、随身服务、Android 与板端组件源码 |
+| [Browser.zip](https://github.com/AVIDS2/jarvis/releases/download/v0.9.2/Qilo-0.9.2-Browser.zip) | 可选 Chromium 扩展，按域名授权或手动分享选中文字 |
 
-[配套 Whispera](https://github.com/AVIDS2/Whispera/tree/v0.9.1) 提供桌面与语音运行环境。[Pi](https://github.com/earendil-works/pi) 负责会话和工具调用。[Mem0](https://github.com/mem0ai/mem0) 提供可选长期记忆。
+[配套 Whispera](https://github.com/AVIDS2/Whispera/tree/v0.9.2) 提供桌面与语音运行环境。[Pi](https://github.com/earendil-works/pi) 负责会话和工具调用。[Mem0](https://github.com/mem0ai/mem0) 提供可选长期记忆。
 
 [桌面开发](GUIDE.md) · [工作台](mesh/WORKSPACE.md) · [插件与智能体](mesh/AGENT.md) · [发行包构建](distribution/README.md) · [参与贡献](CONTRIBUTING.md)
 

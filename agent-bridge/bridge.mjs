@@ -1,24 +1,15 @@
-import { desktopChoice } from "./model-hub.mjs";
 import { modelContext } from "./turn-context.mjs";
 import { localMemory } from "./local-memory.mjs";
 import { createServer } from "node:http";
 import { execFile, spawn } from "node:child_process";
 import { createInterface as readLines } from "node:readline";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
-import { getModel, streamSimple } from "@earendil-works/pi-ai/compat";
-import {
-  createAgentSession,
-  ModelRuntime,
-  createEventBus,
-  DefaultResourceLoader,
-  SessionManager,
-} from "@earendil-works/pi-coding-agent";
 import { authorizeStandbyChange } from "./standby-authorization.mjs";
 import { allowSample } from "./mesh-authorization.mjs";
 import {
@@ -73,6 +64,16 @@ if (useStreamingProfile) {
   process.env.JARVIS_VOICE_PROFILE = "streaming";
   if (existsSync(resolve(ROOT, "runtime/melo.enabled"))) process.env.JARVIS_STREAMING_TTS ||= "melo";
 }
+// The Pi module graph and local semantic index can cold-start concurrently.
+const DATA_ROOT = resolve(ROOT, process.env.JARVIS_DATA_ROOT || "runtime");
+const localEnabled = process.env.JARVIS_MEMORY_DISABLED !== "1" && Boolean(process.env.DEEPSEEK_API_KEY) &&
+  (process.env.JARVIS_MEMORY_MODE || (useStreamingProfile && existsSync(resolve(ROOT, "runtime/memory.enabled")) ? "local" : "hosted")) === "local";
+const localStore = localEnabled ? localMemory(ROOT, DATA_ROOT) : null;
+const [{desktopChoice}, {getModel, streamSimple}, {
+  createAgentSession, ModelRuntime, createEventBus, DefaultResourceLoader, SessionManager,
+}] = await Promise.all([
+  import("./model-hub.mjs"), import("@earendil-works/pi-ai/compat"), import("@earendil-works/pi-coding-agent"),
+]);
 const savedChoice = desktopChoice();
 const requestedModel = savedChoice?.model || (useStreamingProfile ? (process.env.JARVIS_STREAMING_MODEL || "deepseek-flash")
   : process.env.JARVIS_MODEL?.trim() || "mimo-v2.6-flash");
@@ -80,8 +81,6 @@ const provider = savedChoice?.provider || (requestedModel.startsWith("deepseek-"
 const MODEL_ID = savedChoice?.model || (({ "deepseek-v4-flash": "deepseek-flash", "mimo-v2.5": "mimo-v2.6-flash", "mimo-v2.5-pro": "mimo-v2.6-pro" })[requestedModel] ?? requestedModel);
 const VOICE_RUNTIME_HTTP_BASE = (process.env.MINIMIND_BACKEND_HTTP_BASE || "http://127.0.0.1:8111").replace(/\/$/, "");
 const ASSISTANT_NAME = (process.env.JARVIS_ASSISTANT_NAME || "栖络").trim() || "栖络";
-const localEnabled = process.env.JARVIS_MEMORY_DISABLED !== "1" && Boolean(process.env.DEEPSEEK_API_KEY) &&
-  (process.env.JARVIS_MEMORY_MODE || (useStreamingProfile && existsSync(resolve(ROOT, "runtime/memory.enabled")) ? "local" : "hosted")) === "local";
 const MEMORY_RECALL_TIMEOUT_MS = Number(process.env.JARVIS_MEMORY_RECALL_TIMEOUT_MS || (localEnabled ? 90 : 120));
 // Bounds for the best-effort long-term write path. Mem0's add() is an async
 // enqueue, so this only caps the enqueue round trip, never extraction work.
@@ -97,7 +96,6 @@ const SESSION_REBASE_SUMMARY = [
 ].join(" ");
 const XIAOMI_API_KEY = (process.env.XIAOMI_API_KEY || "").trim();
 const MEM0_API_KEY = process.env.JARVIS_MEMORY_DISABLED === "1" ? "" : (process.env.MEM0_API_KEY || "").trim();
-const DATA_ROOT = resolve(ROOT, process.env.JARVIS_DATA_ROOT || "runtime");
 const SESSION_ROOT = resolve(DATA_ROOT, "pi-sessions");
 const SESSION_INDEX_PATH = resolve(DATA_ROOT, "pi-session-index.json");
 const USER_SESSIONS_PATH = resolve(DATA_ROOT, "user-sessions.json");
@@ -162,7 +160,7 @@ let MemoryClient;
 if (MEM0_API_KEY && !localEnabled) {
   ({ MemoryClient } = await import("mem0ai"));
 }
-const memory = localEnabled ? localMemory(ROOT, DATA_ROOT) :
+const memory = localEnabled ? localStore :
   MEM0_API_KEY ? new MemoryClient({ apiKey: MEM0_API_KEY }) : null;
 const sessions = new Map();
 const activeRequests = new Map();
@@ -380,7 +378,7 @@ async function neteaseExtensionStatus() {
 
 async function extensionCatalog() {
   const definitions = [
-    ["jarvis_mesh", "跨端智能体", "设备在线状态、演示页核验和合成数据任务。发布须在管理端确认。", ["mesh_agent"], (existsSync(resolve(ROOT,"mesh/island.py"))||existsSync(resolve(ROOT,"../mesh/island.py"))) && process.env.JARVIS_MESH_DISABLED !== "1"],
+    ["jarvis_mesh", "跨端智能体", "查询已添加设备的资源，比较磁盘和内存，协调跨端任务。", ["mesh_agent","device_resources"], (existsSync(resolve(ROOT,"mesh/island.py"))||existsSync(resolve(ROOT,"../mesh/island.py"))) && process.env.JARVIS_MESH_DISABLED !== "1"],
     ["jarvis_voice_control", "语音与待机", "云端 TTS、音色配置和唤醒词待机控制。", process.env.JARVIS_STREAMING_TTS === "melo" ? ["set_assistant_standby"] : ["set_tts_voice", "set_assistant_standby"], true],
     ["jarvis_character_control", "角色状态", "把 Agent 的表达状态同步给原生交互形象。", ["show_assistant_expression"], true],
     ["jarvis_subagents", "后台子代理", "按 Pi 扩展生命周期派发可追踪的后台任务。", ["delegate_task", "cancel_task", "retry_task", "cleanup_task_history"], true],
@@ -744,13 +742,26 @@ const recallStats = { hits: 0, misses: 0, errors: 0, timeouts: 0, lastMs: 0 };
 async function recall(userText, userId) {
   if (!memory) return "";
   if (memory.status && !memory.status.ready) {
-    // Avoid spending the voice budget on process startup. A subsequent
-    // save or search will also retry a previously failed worker.
     memory.start?.();
     recallStats.warming = (recallStats.warming || 0) + 1;
-    return "";
+    const cold = performance.now();
+    try {
+      if (memory.hasStore?.() === false) {
+        recallStats.misses++;
+        return "";
+      }
+      if (!await memory.whenReady()) {
+        recallStats.startupFailures = (recallStats.startupFailures || 0) + 1;
+        return "";
+      }
+    } catch {
+      recallStats.errors++;
+      return "";
+    } finally {
+      recallStats.lastColdWaitMs = Math.round(performance.now() - cold);
+    }
   }
-  // Long-term recall is useful, but it must never hold up a realtime voice turn.
+  // Only charge search time to the hot-path deadline.
   // Pi's persisted session remains the authoritative short-term conversation context.
   const started = performance.now();
   let result, timer;
@@ -890,39 +901,67 @@ function contextUsageEvent(entry) {
 function sessionSnapshot(entry) {
   const sessionManager = entry.sessionManager;
   const entries = sessionManager.getEntries();
-  const header = sessionManager.getHeader();
-  const firstUser = entries.find((entry) => entry.type === "message" && entry.message?.role === "user");
+  const { messageCount, ...summary } = sessionListItem(entry, entries);
+  const state = taskState(entry);
   return {
-    sessionId: sessionManager.getSessionId(),
-    sessionFile: sessionManager.getSessionFile() || "",
-    sessionName: sessionManager.getSessionName() || defaultSessionName(sessionManager.getSessionId()),
-    header,
+    ...summary,
     entries,
     leafId: sessionManager.getLeafId(),
     tree: sessionManager.getTree(),
-    firstMessage: textFromMessage(firstUser?.message) || "(no messages)",
     totalActiveMs: 0,
-    tasks: taskState(entry).tasks,
-    taskEventCursor: taskState(entry).lastEventSeq,
+    tasks: state.tasks,
+    taskEventCursor: state.lastEventSeq,
   };
 }
 
-function sessionListItem(entry) {
-  const snapshot = sessionSnapshot(entry);
+function sessionListItem({sessionManager}, entries = sessionManager.getEntries()) {
+  const sessionId = sessionManager.getSessionId();
+  const first = entries.find(e => e.type === "message" && e.message?.role === "user");
   return {
-    sessionId: snapshot.sessionId,
-    sessionFile: snapshot.sessionFile,
-    sessionName: snapshot.sessionName,
-    header: snapshot.header,
-    firstMessage: snapshot.firstMessage,
-    messageCount: snapshot.entries.length,
+    sessionId,
+    sessionFile: sessionManager.getSessionFile() || "",
+    sessionName: sessionManager.getSessionName() || defaultSessionName(sessionId),
+    header: sessionManager.getHeader(),
+    firstMessage: textFromMessage(first?.message) || "(no messages)",
+    messageCount: entries.length,
   };
+}
+
+// Browsing history must not start an AgentSession, run extensions, or write
+// a model change to every transcript. Keep only metadata for inactive files.
+const historyRows = new Map();
+function historyItem(id) {
+  const live = sessions.get(id);
+  if (live) return sessionListItem(live);
+  const name = sessionIndex[id];
+  if (name && basename(name) === name) {
+    const path = resolve(SESSION_ROOT, name);
+    try {
+      const info = statSync(path, {throwIfNoEntry:false});
+      if (info?.isFile() && info.size) {
+        const stamp = [name,info.size,info.mtimeMs,info.ctimeMs].join(":");
+        const cached = historyRows.get(id);
+        if (cached?.stamp === stamp) return cached.row;
+        const sessionManager = SessionManager.open(path, SESSION_ROOT, ROOT);
+        if (sessionManager.getSessionId() === id) {
+          const row = sessionListItem({sessionManager});
+          if (historyRows.size >= 128) historyRows.delete(historyRows.keys().next().value);
+          if (row.firstMessage.length <= 8192) historyRows.set(id, {stamp,row});
+          return row;
+        }
+      }
+    } catch { console.warn("Session history metadata unavailable", id); }
+  }
+  return {sessionId:id, sessionName:defaultSessionName(id), sessionFile:"",
+    header:null, firstMessage:"(no messages)", messageCount:0};
 }
 
 async function listUserSessions() {
-  const entries = await Promise.all(
-    [...userSessionIds].map(async (id) => sessionListItem(await getSession(id))),
-  );
+  const entries = [];
+  for (const id of [...userSessionIds]) {
+    entries.push(historyItem(id));
+    if (entries.length % 8 === 0) await new Promise(done => setImmediate(done));
+  }
   return entries.sort((left, right) => {
     if (left.sessionId === "jarvis-default") return -1;
     if (right.sessionId === "jarvis-default") return 1;
@@ -971,6 +1010,7 @@ function setSessionTools(entry, requestedNames) {
 }
 
 async function promptSession(id, userText, userId = "local_user") {
+  if (localEnabled) memory.start();
   const entry = await getSession(id);
   const pendingCompaction = compactingSessions.get(id);
   if (pendingCompaction) await pendingCompaction.catch(() => undefined);
@@ -1153,6 +1193,7 @@ async function handleCompletion(req, res, payload) {
   if(id.startsWith("jarvis-sync-"))return sharedCompletion(id,userText,res);
   // Opening a new Pi session may block the JS loop while extensions load.
   // Start the short local IPC deadline only when we can service pipe events.
+  if (localEnabled) memory.start();
   const opening = getSession(id);
   const lookup = () => recall(userText, String(payload.user_id || "local_user"));
   const [entry, memoryContext] = await Promise.all([
@@ -1322,6 +1363,11 @@ async function handleCompletion(req, res, payload) {
 
 const server = createServer(async (req, res) => {
   try {
+    if (req.method === "POST" && req.url === "/v1/memory/prepare" &&
+        req.headers["x-qilo-desktop"] === "1") {
+      if (localEnabled) memory.prepare();
+      return json(res, 200, { ok: true });
+    }
     if (req.method === "GET" && req.url === "/health") {
       return json(res, 200, {
         ok: true,
@@ -1329,6 +1375,7 @@ const server = createServer(async (req, res) => {
         model: MODEL_ID,
         memory: Boolean(memory),
         memoryMode: localEnabled ? "local" : memory ? "hosted" : "off",
+        loadedSessions: sessions.size,
         localMemory: memory?.status,
         memoryRecallTimeoutMs: MEMORY_RECALL_TIMEOUT_MS,
         memoryRecall: { ...recallStats },
@@ -1371,6 +1418,7 @@ const server = createServer(async (req, res) => {
     const eventsMatch = req.method === "GET" && req.url?.match(/^\/v1\/sessions\/([^/?]+)\/events$/);
     if (eventsMatch) {
       const id = sessionId(decodeURIComponent(eventsMatch[1]));
+      if (localEnabled && !id.startsWith("jarvis-sync-")) memory.prepare();
       return await handleSessionEvents(req, res, id);
     }
     const snapshotMatch = req.method === "GET" && req.url?.match(/^\/v1\/sessions\/([^/?]+)\/snapshot$/);
@@ -1429,6 +1477,7 @@ const server = createServer(async (req, res) => {
     const toolsMatch = req.url?.match(/^\/v1\/sessions\/([^/?]+)\/tools$/);
     if (toolsMatch && req.method === "GET") {
       const id = sessionId(decodeURIComponent(toolsMatch[1]));
+      if (localEnabled && !id.startsWith("jarvis-sync-")) memory.prepare();
       return json(res, 200, { tools: sessionTools(await getSession(id)) });
     }
     if (toolsMatch && req.method === "POST") {
@@ -1534,6 +1583,7 @@ const server = createServer(async (req, res) => {
         saveSessionIndex();
       }
       userSessionIds.delete(id);
+      historyRows.delete(id);
       saveUserSessionIds();
       return json(res, 200, { ok: true, session_id: id });
     }

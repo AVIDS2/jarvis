@@ -1,6 +1,7 @@
 param(
   [ValidateSet("web", "legacy", "react")]
-  [string]$Ui = "react"
+  [string]$Ui = "react",
+  [switch]$BridgeOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -11,8 +12,16 @@ if ($compact -or (Test-Path "$root\runtime\tools\python\python.exe")) {
   Initialize-JarvisTools "$root\runtime" -NodeOnly:$compact
 }
 if (Test-Path "$root\runtime\desktop.key") {
-  $secret = Get-Content "$root\runtime\desktop.key" -Raw | ConvertTo-SecureString
-  $env:DEEPSEEK_API_KEY = [System.Net.NetworkCredential]::new("", $secret).Password
+  # Welcome.cs stores DPAPI-protected UTF-16 as hex. Avoid importing the
+  # PowerShell Security module again in the nested Windows launcher.
+  Add-Type -AssemblyName System.Security
+  $hex = [IO.File]::ReadAllText("$root\runtime\desktop.key").Trim()
+  if ($hex -notmatch '^(?:[0-9a-fA-F]{2})+$') { throw 'Invalid desktop key format' }
+  $bytes = [byte[]]::new($hex.Length / 2)
+  for ($i=0; $i -lt $bytes.Length; $i++) { $bytes[$i]=[Convert]::ToByte($hex.Substring($i*2,2),16) }
+  $plain = [Security.Cryptography.ProtectedData]::Unprotect($bytes,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
+  try { $env:DEEPSEEK_API_KEY = [Text.Encoding]::Unicode.GetString($plain) }
+  finally { [Array]::Clear($plain,0,$plain.Length) }
 }
 
 Get-Content (Join-Path $root ".env") -Encoding utf8 | ForEach-Object {
@@ -54,7 +63,7 @@ if (!(Test-Path $voicePython) -and (Test-Path "$root\runtime\mobile-env\Scripts\
   $env:PYTHON="$root\runtime\mobile-env\Scripts\python.exe"
   $env:MINIMIND_PYTHON=$env:PYTHON
 }
-if (!$compact -and !(Test-Path $env:PYTHON)) {
+if ($Ui -ne "react" -and !$compact -and !(Test-Path $env:PYTHON)) {
   throw "Cloud Python environment is missing. Run: python -m venv jarvis/.venv; jarvis/.venv/Scripts/python -m pip install -r jarvis/requirements-cloud.txt"
 }
 
@@ -74,7 +83,10 @@ if (Test-Path -LiteralPath "$root\runtime\storage.json") {
   $env:JARVIS_MELO_DIR=Join-Path $storage "vits-melo-tts-zh_en"
 }
 if (-not $bridgeReady) {
-  $bridgeProcess = Start-Process node -ArgumentList "bridge.mjs" -WorkingDirectory (Join-Path $root "agent-bridge") -WindowStyle Hidden -PassThru
+  # Overlap the first semantic lookup initialization with desktop startup.
+  # Gateway-only mode remains light until a desktop or voice client attaches.
+  if (!$BridgeOnly -and !$env:JARVIS_MEMORY_PREWARM) { $env:JARVIS_MEMORY_PREWARM = '1' }
+  $bridgeProcess = Start-Process node -ArgumentList @("--optimize-for-size","--max-semi-space-size=2","bridge.mjs") -WorkingDirectory (Join-Path $root "agent-bridge") -WindowStyle Hidden -PassThru
   # Do not race the renderer's first session list on a cold Pi startup.
   $deadline = [DateTime]::UtcNow.AddSeconds(20)
   while (-not $bridgeProcess.HasExited -and [DateTime]::UtcNow -lt $deadline) {
@@ -83,6 +95,18 @@ if (-not $bridgeReady) {
       if ($health.StatusCode -eq 200) { break }
     } catch { Start-Sleep -Milliseconds 120 }
   }
+}
+
+if ($BridgeOnly) {
+  $state = Invoke-RestMethod -Uri "http://127.0.0.1:$bridgePort/health" -TimeoutSec 3
+  if (!$state.ok) { throw "Pi bridge unavailable" }
+  return
+}
+if ($bridgeReady) {
+  # The bridge may have been running headlessly for hours.
+  try {
+    Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$bridgePort/v1/memory/prepare" -Headers @{'X-Qilo-Desktop'='1'} -TimeoutSec 1 | Out-Null
+  } catch { Write-Verbose 'Memory will warm on window focus' }
 }
 
 $webServer = $null
@@ -134,11 +158,23 @@ if ($Ui -eq "web") {
 Push-Location (Join-Path $root "..\whispera\electron-app")
 try {
   if ($Ui -eq "react") {
-    if ($compact) {
-      & "$root\runtime\electron\electron.exe" "$root\..\whispera\electron-app"
-    } else { npm.cmd run start:react }
+    $env:QILO_NODE=(Get-Command node.exe -ErrorAction Stop).Source
+    $desktop="$root\runtime\qilo-desktop.exe"
+    if (!(Test-Path -LiteralPath $desktop)) {
+      & "$root\distribution\Build-Desktop.ps1"
+    }
+    if (!(Test-Path "$root\runtime\desktop-ui.json") -and (Test-Path "$env:APPDATA\Whispera\Local Storage\leveldb")) {
+      foreach ($old in @("$root\runtime\electron\electron.exe",".\node_modules\electron\dist\electron.exe")) {
+        if (Test-Path -LiteralPath $old) {
+          $importer=Start-Process -FilePath (Resolve-Path $old).Path -ArgumentList 'scripts/migrate-ui.cjs' -WorkingDirectory (Get-Location).Path -WindowStyle Hidden -PassThru
+          if (!$importer.WaitForExit(15000) -or $importer.ExitCode) { Write-Warning 'Could not import old UI preferences. Original profile retained.' }
+          break
+        }
+      }
+    }
+    & $desktop
   } else {
-    npm start
+    npm.cmd run start:legacy
   }
 } finally {
   Pop-Location

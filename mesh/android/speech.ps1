@@ -1,5 +1,5 @@
 # Invoked by build.ps1. Only private builds may preload the upstream models.
-$cache=if($env:JARVIS_SPEECH_CACHE){$env:JARVIS_SPEECH_CACHE}else{"$Out\downloads"}
+$cache=if($env:JARVIS_SPEECH_CACHE){$env:JARVIS_SPEECH_CACHE}else{"$destination\downloads"}
 [IO.Directory]::CreateDirectory($cache)|Out-Null
 function Get-SpeechDependency($name,$url,$hash){
  $file=Join-Path $cache $name

@@ -9,6 +9,7 @@ mkdirSync(resolve(root, "runtime"), {recursive:true});
 const data = mkdtempSync(resolve(root, "runtime/qa-memory-"));
 async function open() {
   const worker = localMemory(root, data);
+  worker.start();
   for (let i = 0; i < 300 && !worker.status.ready && !worker.status.failures; ++i) await delay(100);
   assert.ok(worker.status.ready, "local Mem0 not ready");
   return worker;

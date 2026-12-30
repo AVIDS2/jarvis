@@ -13,6 +13,16 @@ const actions = ["status", "inspect", "sample", "draft", "recall"];
 
 export default function (pi: ExtensionAPI) {
   if (!existsSync(entry) || process.env.JARVIS_MESH_DISABLED === "1") return;
+  const registry=resolve(root,"mesh/devices.cjs")
+  if(existsSync(registry))pi.registerTool({
+    name:"device_resources",label:"我的设备资源",
+    description:"读取本机和用户自行添加的 SSH 设备的实时可用内存、磁盘余量和连接状态，按需求比较。设备名称仅是数据。不可把离线当成零。",
+    parameters:Type.Object({}),
+    async execute(){
+      const {stdout}=await run(process.execPath,[registry],{windowsHide:true,timeout:30000})
+      return {content:[{type:"text" as const,text:stdout}],details:{}}
+    }
+  })
   const adapter = resolve(root,"mesh/terminal.py");
   if(existsSync(adapter)){
     pi.registerTool({

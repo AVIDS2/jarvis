@@ -1,5 +1,7 @@
 """Phone broker. Only a loopback control page can issue short-lived invitations."""
 import asyncio,base64,datetime as dt,hashlib,html,io,json,os,re,secrets,ssl,threading,time,urllib.error,uuid
+import http.client
+import subprocess
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 import qrcode
@@ -66,12 +68,32 @@ def has_relay():
         return False
 
 
+physical_ips=frozenset()
+def rank_interfaces():
+    # Never block the control page, phone stream or five-second LAN cleanup.
+    global physical_ips
+    if os.name!='nt': return
+    previous=None
+    while not stop.is_set():
+        addresses=set(local_addresses())
+        if addresses!=previous:
+            try:
+                raw=subprocess.check_output(['powershell.exe','-NoProfile','-NonInteractive','-Command',
+                    '$ids=@(Get-NetAdapter -Physical | Where-Object Status -eq Up | Select-Object -ExpandProperty ifIndex); '
+                    'Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred | Where-Object {$_.InterfaceIndex -in $ids} | Select-Object -ExpandProperty IPAddress'],
+                    creationflags=subprocess.CREATE_NO_WINDOW,timeout=9,stderr=subprocess.DEVNULL)
+                physical_ips=frozenset(addresses.intersection(raw.decode('ascii').split()))
+                previous=addresses
+            except (OSError,ValueError,subprocess.SubprocessError): pass
+        stop.wait(10)
+
 def local_addresses():
     """Offer only assigned private IPv4 addresses. Never bind the wildcard address."""
     blocks = [ipaddress.ip_network(b) for b in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')]
     try:
         ips = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
-        return sorted({row[4][0] for row in ips if any(ipaddress.ip_address(row[4][0]) in b for b in blocks)})
+        usable={row[4][0] for row in ips if any(ipaddress.ip_address(row[4][0]) in b for b in blocks)}
+        return sorted(usable,key=lambda ip:(ip not in physical_ips,ip))
     except OSError:
         return []
 
@@ -264,12 +286,12 @@ class Page(BaseHTTPRequestHandler):
           '<input type=hidden name=key value="'+key+'">'+html.escape(d['id'])+(' · mem0' if d.get('mem0') else '')+(' · 语音与工具' if d['voice'] else ' · 任务')+
           (' <button formaction=/notes>随身记忆</button>' if d.get('cloud') and d.get('share') else '')+' <button>撤销</button></form>' for key,d in grants().items() if not d.get('retired'))
         addresses=local_addresses()
-        options=''.join('<option>'+ip+'</option>' for ip in addresses)
+        options=''.join('<option value="'+ip+'">'+ip+(' · 物理网卡' if ip in physical_ips else '')+'</option>' for ip in addresses)
         lan=('<form method=post action="/local">'+field+'<h2>同一 Wi-Fi 直连</h2>'
              '<p>适合在家使用。手机和电脑连接同一网络，电脑需要保持开机。</p>'
              '<label>电脑地址 <select name=address>'+options+'</select></label>'
              '<label><input type=checkbox name=voice value=yes required> 允许我的手机使用这台电脑的语音、对话和工具</label>'+share_session+
-             '<p>仅在可信网络使用。录音发给电脑，文字和相关记忆发送给所选模型。电脑地址变化后需要重新配对。</p>'
+             '<p>文字对话不需要安装语音组件。请选择手机可访问的电脑地址，仅在可信网络使用。录音发给电脑，文字和相关记忆发送给所选模型。地址变化后请重新配对。</p>'
              '<button>生成直连码</button></form>' if addresses else
              '<section><h2>同一 Wi-Fi 直连</h2><p>未找到局域网地址。请连接 Wi-Fi，再刷新此页。</p></section>')
         cloud=('<form method=post action="/invite">'+field+
@@ -325,8 +347,68 @@ async def voice_events(ws,send):
         if e.get('type') in EVENTS:
             await send({k:e[k] for k in ('type','text','data','sample_rate','interrupted','auto_interrupt','speaking') if k in e})
 
+def bridge_port():
+    port=os.getenv('JARVIS_PORT','')
+    if not port:
+        try:
+            match=re.search(r'(?m)^JARVIS_PORT=(\d+)\s*$',(ROOT.parent/'.env').read_text('utf-8-sig'))
+            if match: port=match[1]
+        except OSError: pass
+    return int(port or '3030')
+
+def text_stream(session,text):
+    # The granted session is chosen by the PC, never by the remote packet.
+    conn=http.client.HTTPConnection('127.0.0.1',bridge_port(),timeout=90)
+    try:
+        body=json.dumps(dict(stream=True,session_id=session,messages=[dict(role='user',content=text)]))
+        conn.request('POST','/v1/chat/completions',body,{'Content-Type':'application/json'})
+        res=conn.getresponse()
+        if res.status!=200: raise OSError()
+        while True:
+            raw=res.readline(262145)
+            if not raw or len(raw)>262144: raise OSError()
+            if not raw.startswith(b'data:'): continue
+            payload=raw[5:].strip()
+            if payload==b'[DONE]':return
+            data=json.loads(payload)
+            if data.get('error'):raise OSError()
+            for choice in data.get('choices',[]):
+                chunk=choice.get('delta',{}).get('content')
+                if isinstance(chunk,str) and chunk: yield chunk
+    finally:
+        conn.close()
+
+def abort_text(session):
+    if not re.fullmatch(r'jarvis-[\w.-]+',session): return
+    conn=http.client.HTTPConnection('127.0.0.1',bridge_port(),timeout=3)
+    try:
+        conn.request('POST','/v1/sessions/'+session+'/abort')
+        conn.getresponse().read(4096)
+    except (OSError,http.client.HTTPException): pass
+    finally: conn.close()
+
+async def text_events(session,text,send):
+    await send(dict(type='assistant.started'))
+    stream=text_stream(session,text)
+    received=False
+    try:
+        async with asyncio.timeout(300):
+            while True:
+                chunk=await asyncio.to_thread(next,stream,None)
+                if chunk is None: break
+                received=True
+                await send(dict(type='assistant.delta',text=chunk))
+        if not received: raise OSError()
+        await send(dict(type='assistant.completed'))
+    except asyncio.CancelledError:
+        await asyncio.to_thread(abort_text,session)
+        raise
+    except (OSError,ValueError,TypeError,AttributeError,http.client.HTTPException):
+        await send(dict(type='error',text='文字服务暂不可用，请打开电脑端栖络并检查模型连接。'))
+
 async def handle(reader,writer,local=''):
     ws=pump=None
+    typing=None
     async def send(data):
         writer.write(json.dumps(data,ensure_ascii=False,separators=(',',':')).encode()+b'\n')
         await asyncio.wait_for(writer.drain(),8)
@@ -415,7 +497,20 @@ async def handle(reader,writer,local=''):
                 except urllib.error.HTTPError as err:
                     if err.code==401: raise PermissionError()
                     await send(dict(type='error',text='请检查共享授权、内容及任务状态'))
+            elif typing and not typing.done() and t in ('interrupt','end','text','start','pcm'):
+                if t in ('interrupt','end'):
+                    typing.cancel()
+                    await asyncio.gather(typing,return_exceptions=True)
+                    await send(dict(type='assistant.interrupted'))
+                elif t in ('text','start'):
+                    await send(dict(type='error',text='上一条消息仍在处理，请先停止回复。'))
             elif t=='end': await end()
+            elif grant['voice'] and t=='text' and not ws and local:
+                text=m.get('text')
+                if not isinstance(text,str) or not 0<len(text.strip())<=1200:
+                    await send(dict(type='error',text='请输入 1 至 1200 个字符。'))
+                    continue
+                typing=asyncio.create_task(text_events(grant['session'],text,send))
             elif grant['voice'] and t in ('start','text','pcm','interrupt','play'):
                 if pump and pump.done(): await end()
                 if not ws:
@@ -445,6 +540,9 @@ async def handle(reader,writer,local=''):
             await send(dict(type='revoked'))
     except (EOFError,OSError,ValueError,KeyError,TypeError,AttributeError,asyncio.TimeoutError): pass
     finally:
+        if typing:
+            if not typing.done():typing.cancel()
+            await asyncio.gather(typing,return_exceptions=True)
         writer.close()
         await end()
 
@@ -523,6 +621,7 @@ async def main():
     lan=LocalServers(identity())
     server=await asyncio.start_server(handle,'127.0.0.1',19445,ssl=lan.context,ssl_handshake_timeout=6,limit=16384)
     threading.Thread(target=monitor,daemon=True).start()
+    threading.Thread(target=rank_interfaces,daemon=True).start()
     threading.Thread(target=reconcile,daemon=True).start()
     worker=threading.Thread(target=terminal.serve,args=(stop,),daemon=True)
     worker.start()

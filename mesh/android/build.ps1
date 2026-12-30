@@ -1,4 +1,4 @@
-param([switch]$PreloadVoice,[string]$Renderer="$PSScriptRoot\..\..\..\whispera\electron-app\renderer-react\dist",[string]$Sdk="$env:LOCALAPPDATA\Android\Sdk",[string]$Out="$PSScriptRoot\build")
+param([switch]$PreloadVoice,[string]$Renderer="$PSScriptRoot\..\..\..\whispera\electron-app\renderer-react\dist",[string]$Sdk="$env:LOCALAPPDATA\Android\Sdk",[string]$Out="$PSScriptRoot\build",[switch]$KeepIntermediates)
 $ErrorActionPreference='Stop'
 $bt=Join-Path $Sdk 'build-tools\35.0.0'
 $android=Join-Path $Sdk 'platforms\android-35\android.jar'
@@ -7,7 +7,8 @@ $env:PATH="$jdk;$env:PATH"
 $store="$env:LOCALAPPDATA\JarvisMesh"
 $sign=Join-Path $store "android.p12"
 $pass=Join-Path $store 'android-password.xml'
-foreach($p in @($store,$Out,"$Out\classes","$Out\dex")){[IO.Directory]::CreateDirectory($p)|Out-Null}
+$Out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
+foreach($p in @($store,$Out)){[IO.Directory]::CreateDirectory($p)|Out-Null}
 function Invoke-BuildStep($tool) { & $tool @args; if ($LASTEXITCODE){throw "Failed $tool"} }
 if (!(Test-Path "$Out\core.jar")) {
  Invoke-WebRequest -UseBasicParsing https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar -OutFile "$Out\core.jar"
@@ -15,8 +16,15 @@ if (!(Test-Path "$Out\core.jar")) {
 if((Get-FileHash "$Out\core.jar").Hash -ne "8D8064C1636FDAEF7189DD9055C7D59950A8940A12F2293956446EC3C109FD82"){throw 'ZXing mismatch'}
 if (!(Test-Path "$Renderer\index.html")){throw "Build the paired React renderer first"}
 $Renderer=(Resolve-Path $Renderer).Path
+$destination=$Out
+$stageName="android-$([guid]::NewGuid().ToString('N'))"
+$stage=Join-Path $destination $stageName
+New-Item -ItemType Directory -Path $stage -ErrorAction Stop | Out-Null
+$Out=$stage
 Push-Location $PSScriptRoot
 try {
+ foreach($p in @("$Out\classes","$Out\dex")){[IO.Directory]::CreateDirectory($p)|Out-Null}
+ Copy-Item -LiteralPath "$destination\core.jar" -Destination "$Out\core.jar"
  . "$PSScriptRoot\speech.ps1"
  if (!(Test-Path $sign)){
   if (!(Test-Path $pass)){
@@ -41,7 +49,21 @@ try {
  Push-Location "$Out\dex"
  try { Invoke-BuildStep "$bt\aapt.exe" add "$Out\base.apk" classes.dex @libs } finally {Pop-Location}
  Invoke-BuildStep "$bt\zipalign.exe" -f 4 "$Out\base.apk" "$Out\aligned.apk"
- $apk="$Out\Qilo-0.9.1-Android.apk"
+ $apk="$Out\Qilo-0.9.2-Android.apk"
  Invoke-BuildStep "$bt\apksigner.bat" sign --ks $sign --ks-pass env:JARVIS_SIGN --out $apk "$Out\aligned.apk"
  Invoke-BuildStep "$bt\apksigner.bat" verify --verbose $apk
-} finally {Remove-Item Env:JARVIS_SIGN -ErrorAction SilentlyContinue;Pop-Location}
+ Move-Item -LiteralPath $apk -Destination (Join-Path $destination (Split-Path $apk -Leaf)) -Force
+ if(Test-Path -LiteralPath "$apk.idsig"){
+  Move-Item -LiteralPath "$apk.idsig" -Destination (Join-Path $destination (Split-Path "$apk.idsig" -Leaf)) -Force
+ }
+} finally {
+ Remove-Item Env:JARVIS_SIGN -ErrorAction SilentlyContinue
+ Pop-Location
+ if(!$KeepIntermediates -and (Test-Path -LiteralPath $stage)){
+  $dir=Get-Item -LiteralPath $stage
+  if($dir.Parent.FullName -eq (Get-Item -LiteralPath $destination).FullName -and
+     $dir.Name -eq $stageName -and !($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+   Remove-Item -LiteralPath $dir.FullName -Recurse -Force
+  }
+ }
+}

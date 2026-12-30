@@ -20,14 +20,30 @@ for (const [name, search] of [
   });
 }
 
-test("cold local worker skips the query budget and restarts when offline", async () => {
+test("cold local worker searches the first message with a fresh lookup budget", async () => {
   let starts = 0;
   const {recall, recallStats} = load({
-    status:{ready:false}, start(){starts++}, search(){assert.fail("cold worker must not receive a search")}
-  }, 90);
-  assert.equal(await recall("hello", "qa"), "");
+    status:{ready:false}, start(){starts++},
+    whenReady: () => new Promise(done=>setTimeout(()=>done(true),40)),
+    async search(text,{filters}) {
+      assert.equal(text,"hello"); assert.equal(filters.user_id,"qa");
+      return {results:[{memory:"remember tea"}]};
+    }
+  }, 10);
+  assert.match(await recall("hello", "qa"), /remember tea/);
   assert.equal(starts, 1);
   assert.equal(recallStats.warming, 1);
   assert.equal(recallStats.errors, 0);
   assert.equal(recallStats.timeouts, 0);
+});
+
+test("empty stores do not wait, unavailable workers fail open without search", async () => {
+  for (const existing of [true,false]) {
+    let waited = false;
+    const {recall,recallStats} = load({status:{ready:false},hasStore:()=>existing,
+      whenReady:async()=>{waited=true;return false},search:()=>assert.fail()}, 90);
+    assert.equal(await recall("first","qa"),"");
+    assert.equal(waited,existing);
+    assert.equal(existing ? recallStats.startupFailures : recallStats.misses,1);
+  }
 });

@@ -1,18 +1,49 @@
 [CmdletBinding()]
-param([switch]$CloudSpeech, [switch]$SkipMemory, [switch]$SkipRefine, [switch]$MemoryOnly)
+param([switch]$CloudSpeech, [switch]$SkipMemory, [switch]$SkipRefine, [switch]$MemoryOnly, [switch]$KeepArchives, [switch]$ApiOnly)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 . "$PSScriptRoot\distribution\bootstrap.ps1"
 $runtime = Join-Path $PSScriptRoot "runtime"
 $modelRoot=if($env:QILO_STORAGE){$env:QILO_STORAGE}else{$runtime}
 if (!$MemoryOnly) {
+$downloads = @{}
+function Get-ModelArchive($url, $path, $checksum) {
+  $new = !(Test-Path -LiteralPath $path)
+  Get-JarvisArchive $url $path $checksum
+  if ($new) { $downloads[$path] = $checksum }
+}
 Write-Output 'J9:packages'
 function Expand-VoiceModel($file, $modelName) {
   $stage=Join-Path $modelRoot ([guid]::NewGuid().ToString())
   [IO.Directory]::CreateDirectory($stage) | Out-Null
   tar -xjf $file -C $stage
   if ($LASTEXITCODE) { throw "Cannot unpack $modelName" }
-  [IO.Directory]::Move((Join-Path $stage $modelName),(Join-Path $modelRoot $modelName))
+  $source = Join-Path $stage $modelName
+  $destination = Join-Path $modelRoot $modelName
+  if (Test-Path -LiteralPath $destination -PathType Container) {
+    # Recover missing components without replacing an existing voice or custom lexicon.
+    $rootDir = Get-Item -LiteralPath $destination
+    if ($rootDir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unexpected model link" }
+    foreach ($part in Get-ChildItem -LiteralPath $source -File) {
+      $target = Join-Path $destination $part.Name
+      if (!(Test-Path -LiteralPath $target)) { [IO.File]::Move($part.FullName, $target) }
+      elseif ($part.Name -eq 'lexicon.txt') {
+        $dict = Get-Item -LiteralPath $target
+        if (!$dict.PSIsContainer -and $dict.Length -eq 0 -and !$dict.LinkType) {
+          Copy-Item -LiteralPath $part.FullName -Destination $target
+        }
+      }
+    }
+    $scratch = Get-Item -LiteralPath $stage
+    if ($scratch.Parent.FullName -eq (Get-Item -LiteralPath $modelRoot).FullName -and
+        !($scratch.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+        $scratch.Name -match '^[0-9a-f-]{36}$') {
+      Remove-Item -LiteralPath $scratch.FullName -Recurse -Force
+    }
+    return
+  }
+  [IO.Directory]::Move($source,$destination)
+  if (![IO.Directory]::GetFileSystemEntries($stage).Length) { [IO.Directory]::Delete($stage) }
 }
 $envDir = Join-Path $runtime "pipecat-env"
 $python = Join-Path $envDir "Scripts\python.exe"
@@ -31,12 +62,22 @@ if (!$env:JARVIS_BOOTSTRAP_PY -and (Get-Command uv -ErrorAction SilentlyContinue
   & $python -m pip install -r $requirements
 }
 if ($LASTEXITCODE) { throw "Voice dependencies failed to install" }
+if ($ApiOnly) {
+  Write-Output 'J9:check'
+  Push-Location (Join-Path $PSScriptRoot "..\whispera")
+  try {
+    & $python -B -c "from realtime.backend_main import create_app; from realtime.custom_speech import ApiSpeech; import uvicorn, onnxruntime, websockets; from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3"
+    if ($LASTEXITCODE) { throw "Cloud voice runtime verification failed" }
+    New-Item -ItemType File -Path "$runtime\cloud.enabled" -Force | Out-Null
+  } finally { Pop-Location }
+  return
+}
 Write-Output 'J9:voice'
 $model = "sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-int8-2026-06-05"
 $asr = Join-Path $modelRoot "asr-stream"
 if (!(Test-Path $asr)) {
   $archive = Join-Path $modelRoot "$model.tar.bz2"
-    Get-JarvisArchive "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$model.tar.bz2" $archive "bdf2c0f2474d34bf479871b0f298c74a6f6bf15f24a492dc5401aa3041811915"
+    Get-ModelArchive "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$model.tar.bz2" $archive "bdf2c0f2474d34bf479871b0f298c74a6f6bf15f24a492dc5401aa3041811915"
   if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne "bdf2c0f2474d34bf479871b0f298c74a6f6bf15f24a492dc5401aa3041811915") {
     throw "ASR archive checksum mismatch. Check the downloaded archive before retrying."
   }
@@ -50,7 +91,7 @@ if (!$SkipRefine) {
   $final = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17"
   if (!(Test-Path (Join-Path $modelRoot "$final/model.int8.onnx"))) {
     $archive = Join-Path $modelRoot "$final.tar.bz2"
-      Get-JarvisArchive "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$final.tar.bz2" $archive "7D1EFA2138A65B0B488DF37F8B89E3D91A60676E416F515B952358D83DFD347E"
+      Get-ModelArchive "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$final.tar.bz2" $archive "7D1EFA2138A65B0B488DF37F8B89E3D91A60676E416F515B952358D83DFD347E"
     if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne "7D1EFA2138A65B0B488DF37F8B89E3D91A60676E416F515B952358D83DFD347E") {
       throw "SenseVoice archive checksum mismatch"
     }
@@ -59,9 +100,11 @@ if (!$SkipRefine) {
 }
 if (!$CloudSpeech) {
   $name = "vits-melo-tts-zh_en"
-  if (!(Test-Path (Join-Path $modelRoot "$name/model.onnx"))) {
+  $parts = @('model.onnx','tokens.txt','lexicon.txt','date.fst','number.fst','phone.fst','new_heteronym.fst')
+  $missing = $parts | Where-Object { !(Test-Path -LiteralPath (Join-Path $modelRoot "$name/$_") -PathType Leaf) }
+  if ($missing -or (Get-Item -LiteralPath (Join-Path $modelRoot "$name/lexicon.txt")).Length -eq 0) {
     $archive = Join-Path $modelRoot "$name.tar.bz2"
-      Get-JarvisArchive "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$name.tar.bz2" $archive "826530766943389DAD1512371DB97997F51676922039268178105D79B5DB8217"
+      Get-ModelArchive "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$name.tar.bz2" $archive "826530766943389DAD1512371DB97997F51676922039268178105D79B5DB8217"
     if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne "826530766943389DAD1512371DB97997F51676922039268178105D79B5DB8217") {
       throw "MeloTTS archive checksum mismatch"
     }
@@ -120,4 +163,12 @@ try {
 } finally { Pop-Location }
 $marker = Join-Path $runtime "streaming.enabled"
 if (!(Test-Path $marker)) { New-Item -ItemType File -Path $marker | Out-Null }
+if (!$KeepArchives) {
+  foreach ($path in $downloads.Keys) {
+    if ((Test-Path -LiteralPath $path -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $path).Hash -eq $downloads[$path]) {
+      Remove-Item -LiteralPath $path -ErrorAction Continue
+    }
+  }
+}
 Write-Output "Streaming profile ready. Start with run.ps1."

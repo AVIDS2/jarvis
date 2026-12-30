@@ -15,7 +15,7 @@ const user = "qa-" + randomUUID();
 const bridge = spawn(process.execPath, ["agent-bridge/bridge.mjs"], {
   cwd: root, windowsHide: true, stdio: "ignore",
   env: { ...process.env, JARVIS_MEMORY_DISABLED: "0", JARVIS_MEMORY_MODE: "local",
-    JARVIS_DATA_ROOT: data, JARVIS_VOICE_PROFILE: "streaming", JARVIS_PORT: String(port) }
+    JARVIS_DATA_ROOT: data, JARVIS_MEMORY_PREWARM: "1", JARVIS_VOICE_PROFILE: "streaming", JARVIS_PORT: String(port) }
 });
 async function health() {
   return (await fetch(url+"/health",{signal:AbortSignal.timeout(1500)})).json();

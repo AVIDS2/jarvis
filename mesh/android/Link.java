@@ -157,7 +157,7 @@ public class Link extends Service {
     }
     void cloudSend(String raw){
         if(cloud==null||!outbox.offer(raw)){
-            display("{\"type\":\"error\",\"text\":\"随身服务正在重连，请稍后再试\"}");return;
+            display("{\"type\":\"error\",\"linkError\":true,\"text\":\"随身服务正在重连，请稍后再试\"}");return;
         }
 
     }
@@ -274,7 +274,7 @@ public class Link extends Service {
                 standby=null;cloud=null;
                 if(hadCloud&&running&&prefs.contains("backup")){
                     Home h=screen;if(h!=null)h.local.stop();
-                    display("{\"type\":\"error\",\"text\":\"随身连接已断开，正在重连\"}");render();
+                    display("{\"type\":\"error\",\"linkError\":true,\"text\":\"随身连接已断开，正在重连\"}");render();
                 }
             }
             if(!running)return;

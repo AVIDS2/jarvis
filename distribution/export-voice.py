@@ -10,6 +10,10 @@ out = Path(sys.argv[1]).resolve()
 out.mkdir(parents=True, exist_ok=False)
 ui = "electron-app/renderer-react/"
 allowed = {
+    "electron-app/native-host.cjs", "electron-app/voice-profile.cjs",
+    "electron-app/scripts/migrate-ui.cjs", "electron-app/scripts/migrate-ui.html",
+    *("electron-app/src-tauri/"+f for f in ("Cargo.toml","Cargo.lock","build.rs","tauri.conf.json","src/main.rs","src/host.js","src/smoke.js")),
+    "electron-app/resident.cjs",
     "LICENSE", "model/vad/silero_vad.onnx", "electron-app/main.js", "electron-app/preload.js",
     "electron-app/build/icon.ico", "electron-app/package.json", "electron-app/package-lock.json", "electron-app/scripts/start_react.js",
     "electron-app/personal.cjs", "electron-app/text-stream.cjs", "electron-app/components.cjs", "electron-app/speech-settings.cjs", "electron-app/scripts/test-speech-settings.cjs",

@@ -4,7 +4,17 @@ import hashlib, os, shutil, subprocess, sys, tempfile, zipfile
 here=Path(__file__).resolve().parent
 root=here.parent
 out=Path(sys.argv[1]).resolve()
-exe=out/"Qilo-0.9.1-Windows-x64.exe"
+exe=out/"Qilo-0.9.2-Windows-x64.exe"
+python_hash="4109dfc4a4a76260c8b71343c2557db6405544edf23d890349b605771423d729"
+mobile=Path(sys.argv[3])
+python=mobile/"py311.tgz"
+if hashlib.sha256(python.read_bytes()).hexdigest()!=python_hash:raise ValueError(python)
+artifacts=[python]
+for line in (here/"mobile-wheels.txt").read_text().splitlines():
+    digest,name=line.split()
+    wheel=mobile/name
+    if hashlib.sha256(wheel.read_bytes()).hexdigest()!=digest:raise ValueError(name)
+    artifacts.append(wheel)
 compiler=Path(os.environ["WINDIR"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 def compile_app(dest,*options):
     subprocess.run([str(compiler),"/nologo","/platform:x64","/target:winexe","/optimize",
@@ -17,7 +27,7 @@ def verified(file,digest):
 with tempfile.TemporaryDirectory(dir=out) as tmp:
     work=Path(tmp)
     archive=work/"base.zip"
-    shutil.copyfile(out/"Qilo-0.9.1-Resources.zip",archive)
+    shutil.copyfile(out/"Qilo-0.9.2-Resources.zip",archive)
     compile_app(work/"Qilo.exe")
     for file in ("package-lock.json","package.json"):
         shutil.copyfile(root/"agent-bridge"/file,work/file)
@@ -25,18 +35,20 @@ with tempfile.TemporaryDirectory(dir=out) as tmp:
     with zipfile.ZipFile(archive,"a",compression=zipfile.ZIP_DEFLATED,compresslevel=2) as z:
         z.write(work/"Qilo.exe","Qilo.exe")
         z.writestr("jarvis/runtime/compact-base","1")
+        for item in artifacts:
+            z.write(item,"jarvis/runtime/tools/"+item.name,compress_type=zipfile.ZIP_STORED)
         with verified(Path(sys.argv[2]),"1054540bce22b54ec7e50ebc078ec5d090700a77657607a58f6a64df21f49fdd") as node:
             for name in node.namelist():
                 if name.endswith(("/node.exe","/LICENSE","/README.md")) and name.count("/")==1:
                     z.writestr("jarvis/runtime/tools/"+name,node.read(name))
-        with verified(Path(sys.argv[3]),"e91986dd243d55947e6c5d3fad21795562ec21fa0eec5e95f7e28c830571467f") as electron:
-            for name in electron.namelist():
-                if not name.endswith("/"):
-                    z.writestr("jarvis/runtime/electron/"+name,electron.read(name))
+        for required in ("jarvis/runtime/qilo-desktop.exe","jarvis/mesh/devices.cjs",
+                         "whispera/electron-app/native-host.cjs","jarvis/mesh/gateway.py",
+                         "whispera/electron-app/renderer-react/src/components/companion/device-picker.tsx"):
+            if required not in z.namelist(): raise ValueError("Missing release file: "+required)
         for item in (work/"node_modules").rglob("*"):
             if not item.is_file() or item.is_symlink() or item.name.endswith((".map",".d.ts",".d.mts",".d.cts")):continue
             name=item.relative_to(work).as_posix()
-            if name.startswith("node_modules/.bin/"):continue
+            if name.startswith("node_modules/.bin/") or item.name==".env":continue
             z.write(item,"jarvis/agent-bridge/"+name)
         print("Files",len(z.namelist()),"bytes",sum(f.file_size for f in z.infolist()),"max path",max(map(len,z.namelist())))
     compile_app(exe,"/resource:"+str(archive)+",desktop.zip")

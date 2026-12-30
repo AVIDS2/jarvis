@@ -16,8 +16,20 @@ final class VoiceModels {
     static final String SUFFIX="-epoch-20-avg-1-chunk-16-left-128";
     final File dir;
     final Context ctx;
-    VoiceModels(Context c){ctx=c;dir=new File(c.getFilesDir(),"voice-1");}
-    boolean installed(){return new File(dir,"complete-v6").isFile();}
+    final boolean streaming,localAsr,localTts;
+    VoiceModels(Home c,boolean continuous){
+        ctx=c;dir=new File(c.getFilesDir(),"voice-1");
+        // Online captions and barge-in still use the transducer during continuous capture.
+        streaming=continuous;
+        localAsr=!c.prefs.contains("speech.asr");
+        localTts=!c.prefs.contains("speech.tts");
+    }
+    int missingMB(){
+        return (streaming&&!new File(dir,ASR+"/ready").isFile()?62:0)
+            +(localAsr&&!new File(dir,FINAL+"/ready").isFile()?78:0)
+            +(localTts&&!new File(dir,TTS+"/ready").isFile()?32:0);
+    }
+    boolean installed(){return missingMB()==0;}
     boolean bundled() {
         try(ZipFile z=new ZipFile(ctx.getPackageCodePath())){return z.getEntry(ASR+".tar.bz2")!=null;}
         catch(IOException e){return false;}
@@ -84,16 +96,17 @@ final class VoiceModels {
     void install()throws Exception{
         synchronized(VoiceModels.class){
             if(installed())return;
-            prepare(ASR,"asr-models","1a6a02447bc3e7904ff285e40446ca8f368a951f0c64ae435d389a3592faaea1",62041550,
+            if(streaming)prepare(ASR,"asr-models","1a6a02447bc3e7904ff285e40446ca8f368a951f0c64ae435d389a3592faaea1",62041550,
                 "encoder"+SUFFIX+".int8.onnx","decoder"+SUFFIX+".onnx","joiner"+SUFFIX+".int8.onnx","tokens.txt");
-            prepare(TTS,"tts-models","ab468db3a3308cdd861495e0db2f25d79418a0c00639f74944c7cdf5dd8c6ec1",31559701,
+            if(localTts)prepare(TTS,"tts-models","ab468db3a3308cdd861495e0db2f25d79418a0c00639f74944c7cdf5dd8c6ec1",31559701,
                 "model.onnx","tokens.txt","lexicon.txt","number.fst","date.fst","phone.fst");
-            prepare(FINAL,"asr-models","da92b3db5218c5be53aad53e57d1b6e63e7fc98a0e054fbdd6dbe18e9c6b1450",77920048,
+            if(localAsr)prepare(FINAL,"asr-models","da92b3db5218c5be53aad53e57d1b6e63e7fc98a0e054fbdd6dbe18e9c6b1450",77920048,
                 "model.int8.onnx","tokens.txt");
-            new File(dir,"complete-v6").createNewFile();
+            if(streaming&&localAsr&&localTts)new File(dir,"complete-v6").createNewFile();
         }
     }
     Vad detector() throws IOException {
+        if(!dir.isDirectory()&&!dir.mkdirs()&&!dir.isDirectory())throw new IOException();
         File path=new File(dir,"silero-1.onnx");
         if(!path.exists()){
             File temp=new File(dir,"silero-1.tmp");

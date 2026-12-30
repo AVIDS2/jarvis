@@ -78,6 +78,7 @@ final class SpeechApi {
                         else result=new JSONObject().put("ms",android.os.SystemClock.elapsedRealtime()-start);
                     }
                 }
+                if(op.equals("apply"))h.local.trim(true);
                 result.remove("secret");
                 reply.put("data",result).put("ok",true);
             }catch(Exception e){try{reply.put("ok",false);}catch(Exception ignored){}}

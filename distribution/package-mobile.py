@@ -7,7 +7,7 @@ import zipfile
 root = Path(__file__).resolve().parents[1]
 out = Path(sys.argv[1]).resolve()
 apk = Path(sys.argv[2]).resolve()
-prefix = 'Qilo-0.9.1'
+prefix = 'Qilo-0.9.2'
 resources = out / (prefix+'-Resources.zip')
 exe = out / (prefix+'-Windows-x64.exe')
 mesh = out / (prefix+'-Mesh.zip')

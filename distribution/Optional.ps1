@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][ValidateSet('voice','memory','mobile')][string]$Component)
+param([Parameter(Mandatory=$true)][ValidateSet('voice','memory','mobile','cloud','turn','moss')][string]$Component)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot\..").Path
 $runtime=Join-Path $root 'runtime'
@@ -9,6 +9,11 @@ try {
   if ($Component -eq 'mobile') {
     Write-Output 'J9:mobile'
     & "$root\setup-mobile.ps1" -PrepareOnly
+  } elseif ($Component -eq 'cloud') {
+    & "$root\setup-streaming.ps1" -ApiOnly -SkipMemory
+  } elseif ($Component -in @('turn','moss')) {
+    Write-Output 'J9:voice'
+    & "$root\setup-local-voice.ps1" -TurnOnly:($Component -eq 'turn')
   } elseif ($Component -eq 'voice') {
     & "$root\setup-streaming.ps1" -SkipMemory
   } else {

@@ -172,9 +172,11 @@ function Invoke-Health([string]$Name, [int]$Port) {
 function Get-HealthSnapshot {
   $bridge = Invoke-Health "bridge" $script:BridgePort
   $voice = Invoke-Health "voice" $script:VoicePort
+  $onDemand = !$ProbeVoicePort -and !$voice.listener.listening -and (Test-Path -LiteralPath "$script:Root\runtime\qilo-desktop.exe")
   return [pscustomobject]@{
     checked_at = Get-UtcIso
-    healthy = ($bridge.healthy -and $voice.healthy)
+    healthy = ($bridge.healthy -and ($voice.healthy -or $onDemand))
+    voice_on_demand = $onDemand
     bridge = $bridge
     voice = $voice
   }
@@ -395,7 +397,7 @@ function Write-Result($Result) {
   Write-Output "Jarvis supervisor: $label"
   if ($Result.health) {
     Write-Output ("  bridge 3030: {0} ({1} ms)" -f $(if ($Result.health.bridge.healthy) { "ok" } else { "down" }), $Result.health.bridge.latency_ms)
-    Write-Output ("  voice  8111: {0} ({1} ms)" -f $(if ($Result.health.voice.healthy) { "ok" } else { "down" }), $Result.health.voice.latency_ms)
+    Write-Output ("  voice  {0}: {1} ({2} ms)" -f $script:VoicePort, $(if ($Result.health.voice.healthy) { "ok" } elseif ($Result.health.voice_on_demand) { "on demand" } else { "down" }), $Result.health.voice.latency_ms)
   }
   if ($Result.action) { Write-Output "  action: $($Result.action)" }
 }

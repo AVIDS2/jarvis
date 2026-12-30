@@ -3,6 +3,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,7 @@ here = Path(__file__).resolve().parent
 root = here.parent
 out = Path(sys.argv[1]).resolve()
 out.mkdir(parents=True,exist_ok=True)
-prefix = "Qilo-0.9.1"
+prefix = "Qilo-0.9.2"
 archive = out / (prefix + "-Resources.zip")
 exe = out / (prefix + "-Windows-x64.exe")
 for repo in (root, root.parent / "whispera"):
@@ -30,7 +31,15 @@ with tempfile.TemporaryDirectory() as staging:
     if (ui/"public/character-scene.js").read_bytes().replace(b"\r\n",b"\n") != (here/"scene.js").read_bytes().replace(b"\r\n",b"\n"):
         raise ValueError("Use a clean public renderer checkout")
     subprocess.run(["node","node_modules/vite/bin/vite.js","build","--outDir",str(dist)],cwd=ui,check=True)
+    # Compile exclusively from the sanitized staging tree. Never embed the
+    # build machine's private renderer, assets, application data or QA flags.
+    desktop = voice/"electron-app/src-tauri"
+    shutil.copytree(dist,desktop.parent/"renderer-react/dist")
+    cache=Path(os.getenv("QILO_BUILD_CACHE",temp/"target")).resolve()
+    env = dict(os.environ, CARGO_TARGET_DIR=str(cache))
+    subprocess.run(["cargo","build","--locked","--release"],cwd=desktop,env=env,check=True)
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.write(cache/"release/qilo-desktop.exe","jarvis/runtime/qilo-desktop.exe")
         for file in dist.rglob("*"):
             if not file.is_file():
                 continue
@@ -41,6 +50,8 @@ with tempfile.TemporaryDirectory() as staging:
         for directory in (temp/"jarvis",voice):
             for file in sorted(directory.rglob("*")):
                 if not file.is_file():
+                    continue
+                if (desktop/"gen") in file.parents or (desktop.parent/"renderer-react/dist") in file.parents:
                     continue
                 name = file.relative_to(temp).as_posix()
                 data = file.read_bytes()

@@ -34,7 +34,7 @@ final class LocalSpeech {
     private void loadRecognition(VoiceModels models)throws Exception{
         synchronized(recognitionLock){
             if(detector==null)detector=models.detector();
-            if(finalAsr==null)finalAsr=models.finalRecognizer();
+            if(models.localAsr&&finalAsr==null)finalAsr=models.finalRecognizer();
         }
     }
     private final StringBuilder buffer=new StringBuilder();
@@ -43,23 +43,23 @@ final class LocalSpeech {
         if(manual)stop();
         if(listening){stop();return;}
         if(Link.live==null||!Link.live.cloudReady()){home.info("随身语音正在重连");return;}
-        VoiceModels models=new VoiceModels(home);
+        VoiceModels models=new VoiceModels(home,true);
         if(!models.installed()&&!models.bundled()){
             new android.app.AlertDialog.Builder(home).setTitle("启用手机实时语音")
-                .setMessage("从 GitHub 下载最多约 172 MB 中文模型。默认在手机上识别和朗读，文字发送至随身服务。启用自定义接口后，录音或朗读文本将发送给对应服务商。")
+                .setMessage("需从 GitHub 下载约 "+models.missingMB()+" MB。连续对话使用本地实时字幕和打断检测。启用自定义接口后，录音或朗读文本将发送给对应服务商。")
                 .setPositiveButton("下载并开启",(d,w)->begin(models)).setNegativeButton("取消",null).show();
         }else begin(models);
     }
     private volatile boolean pressing,manual;
     void warmHold(){
-        VoiceModels models=new VoiceModels(home);
-        if((tts!=null&&finalAsr!=null&&detector!=null)||(!models.installed()&&!models.bundled()))return;
+        VoiceModels models=new VoiceModels(home,false);
+        if(((!models.localTts||tts!=null)&&(!models.localAsr||finalAsr!=null)&&detector!=null)||(!models.installed()&&!models.bundled()))return;
         output.execute(()->{
             int priority=Thread.currentThread().getPriority();
             try{
                 Thread.currentThread().setPriority(Thread.MIN_PRIORITY);
                 models.install();
-                if(tts==null){prepareVoice(models);tts.generate("音",0,1.06f);}
+                if(models.localTts&&tts==null){prepareVoice(models);tts.generate("音",0,1.06f);}
                 loadRecognition(models);
             }catch(Exception|LinkageError ignored){} // retry on demand
             finally{Thread.currentThread().setPriority(priority);}
@@ -68,10 +68,10 @@ final class LocalSpeech {
     synchronized void startHold(){
         if(!Link.visible)return;
         if(listening)stop();
-        VoiceModels models=new VoiceModels(home);
+        VoiceModels models=new VoiceModels(home,false);
         if(!models.installed()&&!models.bundled()){
             new android.app.AlertDialog.Builder(home).setTitle("准备按住说话")
-                .setMessage("首次需下载约 172 MB 本地模型，完成后重新按住说话。")
+                .setMessage("需下载约 "+models.missingMB()+" MB 本地语音模型。完成后重新按住说话。")
                 .setPositiveButton("下载",(d,w)->input.execute(()->{
                     try{models.install();home.info("语音已就绪，请重新按住说话");}
                     catch(Exception e){home.info("下载失败，请检查网络");}
@@ -81,7 +81,7 @@ final class LocalSpeech {
         int id=++session;
         pressing=manual=listening=true;
         // Unpack the bundled voice while recording, without delaying microphone start.
-        if(tts==null)output.execute(()->{
+        if(models.localTts&&tts==null)output.execute(()->{
             try{models.install();prepareVoice(models);}
             catch(Exception|LinkageError ignored){} // retry and report in manualCapture
         });
@@ -136,7 +136,7 @@ final class LocalSpeech {
             String text=finalText(samples,n,"");
             // The cloud can start inferring as soon as ASR completes. TTS loads
             // on its serial output queue before the first delta is synthesized.
-            if(tts==null)output.execute(()->{
+            if(models.localTts&&tts==null)output.execute(()->{
                 try{prepareVoice(models);}catch(Exception|LinkageError ignored){}
             });
             synchronized(this){
@@ -164,7 +164,7 @@ final class LocalSpeech {
             loadRecognition(models);
             detector.reset();
             if(asr==null)asr=models.recognizer();
-            if(tts==null){
+            if(models.localTts&&tts==null){
                 prepareVoice(models);
                 // Prime ONNX on the serial synthesis queue without scheduling playback.
                 output.execute(()->{
@@ -337,7 +337,32 @@ final class LocalSpeech {
         session++;pressing=manual=listening=false;capturing=false;cancel();
         home.event("{\"type\":\"mic\",\"active\":false}");
     }
-    void close(){
+    // Drain both serial queues before detaching JNI handles. Never release a
+    // recognizer still used by the last AudioRecord loop or an in-flight decode.
+    synchronized void trim(boolean cloudOnly){
+        if(listening||input.isShutdown())return;
+        int token=session;
+        input.execute(()->output.execute(()->{
+            OnlineRecognizer online=null;
+            OfflineRecognizer offline=null;
+            OfflineTts voice=null;
+            Vad vad=null;
+            synchronized(this){
+                if(listening||session!=token||(!cloudOnly&&Link.visible))return;
+                if(!cloudOnly){
+                    online=asr;asr=null;
+                    vad=detector;detector=null;
+                }
+                if(!cloudOnly||home.prefs.contains("speech.asr")){offline=finalAsr;finalAsr=null;}
+                if(!cloudOnly||home.prefs.contains("speech.tts")){voice=tts;tts=null;}
+            }
+            if(online!=null)online.release();
+            if(offline!=null)offline.release();
+            if(voice!=null)voice.release();
+            if(vad!=null)vad.release();
+        }));
+    }
+    synchronized void close(){
         stop();input.execute(()->{
             if(asr!=null)asr.release();
             output.execute(()->{playback.shutdown();if(tts!=null)tts.release();if(finalAsr!=null)finalAsr.release();if(detector!=null)detector.release();});output.shutdown();

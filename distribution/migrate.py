@@ -9,6 +9,7 @@ import stat
 import tempfile
 
 FILES = ('.env', 'runtime/desktop.key', 'runtime/models', 'runtime/speech.json',
+         'runtime/voice-profile.json', 'runtime/desktop-ui.json',
          'runtime/pi-sessions', 'runtime/pi-session-index.json', 'runtime/pi-agent',
          'runtime/mem0', 'runtime/tool-controls', 'runtime/environment-memory',
          'runtime/desktop-tools', 'runtime/extensions.json', 'runtime/wakeword.json')

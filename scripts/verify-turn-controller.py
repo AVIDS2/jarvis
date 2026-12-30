@@ -54,16 +54,17 @@ def probe(fp32):
     print("ms per 80ms step, p50/p95",np.round(np.percentile(timings,[50,95]),2))
 
 
-async def integrated():
+async def integrated(acoustic=False):
     from realtime.vad_session import RealtimeSession, VADConfig
     from realtime.overlap import OverlapGate
     from realtime.turn_judge import TurnJudge
     vad=RealtimeSession(str(ROOT.parent/"whispera/model/vad/silero_vad.onnx"), VADConfig())
-    judge=TurnJudge()
+    judge=None if acoustic else TurnJudge()
     errors=[]
     stops=backs=0
     try:
-        await asyncio.wait_for(judge.ready.wait(),50)
+        if judge:
+            await asyncio.wait_for(judge.ready.wait(),50)
         for label,mic,ref in cases():
             vad.reset()
             vad.generating=True
@@ -86,20 +87,24 @@ async def integrated():
             backs+=gate.backs
             print(label,delay,"ms",gate.stops,gate.backs,flush=True)
             gate.playback(False)
-        print("controller steps",judge.count,"queue drops",judge.dropped,"accelerated",stops,"held",backs)
-        assert judge.count and not errors,errors
+        if judge:
+            print("controller steps",judge.count,"queue drops",judge.dropped,"accelerated",stops,"held",backs)
+            assert judge.count and not judge.dropped
+        assert not errors,errors
     finally:
-        await judge.close()
+        if judge:
+            await judge.close()
 
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--fixtures",action="store_true")
     p.add_argument("--integrated",action="store_true")
+    p.add_argument("--acoustic",action="store_true")
     p.add_argument("--fp32",action="store_true")
     args=p.parse_args()
-    if args.integrated:
-        asyncio.run(integrated())
+    if args.integrated or args.acoustic:
+        asyncio.run(integrated(args.acoustic))
     elif args.fixtures:
         fixtures()
     else:

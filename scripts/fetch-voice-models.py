@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 import time
+import sys
 
 LAB = Path(__file__).resolve().parents[1] / "runtime/voice-lab"
 SOURCES = {
@@ -70,6 +71,7 @@ def main():
     p.add_argument("groups",nargs="+",choices=list(SOURCES))
     p.add_argument("--jobs",type=int,default=6)
     p.add_argument("--verify",action="store_true")
+    p.add_argument("--full-turn",action="store_true")
     p.add_argument("--large",action="store_true",help="Include the optional 24-layer Pocket checkpoint")
     args = p.parse_args()
     LAB.mkdir(exist_ok=True,parents=True)
@@ -77,6 +79,11 @@ def main():
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         for group in args.groups:
             repo,rev = SOURCES[group]
+            skip_weights = False
+            if group == "turn" and not args.full_turn:
+                sys.path.insert(0, str(LAB.parents[2]/"whispera/realtime"))
+                from turn_pack import verified, REVISION
+                skip_weights = rev == REVISION and verified(LAB/"duplex-v0")
             meta = LAB/(repo.split("/")[-1]+".json")
             if not args.verify and (not meta.exists() or json.loads(meta.read_text(encoding="utf-8-sig")).get("sha") != rev):
                 subprocess.run(["curl.exe","-fsSL","--retry","3",f"https://huggingface.co/api/models/{repo}/revision/{rev}?blobs=true","-o",str(meta)],check=True)
@@ -85,6 +92,8 @@ def main():
                 raise ValueError("unexpected model revision")
             for item in sorted(data["siblings"],key=lambda i:i["size"]):
                 name=item["rfilename"]
+                if skip_weights and name in {"checkpoints/encoder.safetensors","checkpoints/controller.safetensors"}:
+                    continue
                 if group=="mimi" and name != "languages/english/model.safetensors":
                     continue
                 if group=="turn" and not name.startswith(("controller/","checkpoints/","duplex/","serving/server.py","README","LICENSE","NOTICE","tools/bench_controller")):
